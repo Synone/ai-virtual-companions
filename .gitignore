@@ -9,5 +9,6 @@ coverage/
 !.env.example
 
 # Local user data: characters, conversations, memories, backups
-data/
-services/core/data/
+# (anchored to the repo root so source folders named "data" are not ignored)
+/data/
+/data-*/
