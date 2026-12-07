@@ -54,6 +54,17 @@ export interface ConversationRepository {
 
   listAllForExport(): { conversations: Conversation[]; messages: Message[] };
   insertRaw(conversations: Conversation[], messages: Message[]): void;
+
+  /** Messages after `afterId` (all if null), oldest first. */
+  messagesAfter(conversationId: string, afterId: string | null, limit: number): Message[];
+  /** The `limit` messages up to and including `throughId`, oldest first (context for background work). */
+  messagesBefore(conversationId: string, beforeId: string, limit: number): Message[];
+  getMessages(ids: string[]): Message[];
+  /** Background work progress: the last message id each job has read. */
+  cursors(id: string): { memory: string | null; summary: string | null };
+  setMemoryCursor(id: string, messageId: string): void;
+  setSummary(id: string, summary: string, throughMessageId: string): void;
+  stats(characterId: string): { firstStartedAt: string | null; conversations: number; messages: number };
 }
 
 export interface MemoryRepository {
@@ -71,14 +82,22 @@ export interface MemoryRepository {
   }): MemoryItem;
   update(
     id: string,
-    patch: { category?: MemoryCategory; statement?: string; importance?: number; pinned?: boolean },
+    patch: { scope?: MemoryScope; category?: MemoryCategory; statement?: string; importance?: number; pinned?: boolean },
   ): MemoryItem | null;
   /** Correction: keeps history by marking the old item superseded. */
   supersede(id: string, newStatement: string, sourceMessageIds?: string[]): MemoryItem | null;
+  /** Closes a follow-up thread: inactive, no successor, with the messages that resolved it added to its sources. */
+  resolve(id: string, sourceMessageIds: string[]): MemoryItem | null;
   /** Permanent removal, including its search index entry. */
   remove(id: string): boolean;
   search(scopes: MemoryScope[], query: string, limit?: number): MemoryItem[];
   markUsed(ids: string[]): void;
+
+  /** Stored vectors for active memories in these scopes, computed by `model`. */
+  embeddings(scopes: MemoryScope[], model: string): Array<{ id: string; vector: Float32Array }>;
+  saveEmbedding(id: string, model: string, statement: string, vector: Float32Array): void;
+  /** Active memories whose vector is missing or was computed from an older statement or model. */
+  needingEmbedding(model: string, limit: number): MemoryItem[];
 
   listAllForExport(): MemoryItem[];
   insertRaw(items: MemoryItem[]): void;

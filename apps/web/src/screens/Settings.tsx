@@ -86,7 +86,25 @@ export function SettingsScreen({ status }: { status: SystemStatus | null }) {
                 onChange={(e) => setSettings({ ...settings, recentMessageWindow: Number(e.target.value) })}
               />
             </label>
+            <label>
+              Model for memory work
+              <select value={settings.memoryModel} onChange={(e) => setSettings({ ...settings, memoryModel: e.target.value })}>
+                {KNOWN_MODELS.map((m) => (
+                  <option key={m} value={m}>
+                    {m === 'claude-haiku-5-5' ? 'Claude Haiku 5.5 (recommended, ~$0.05 per hour of talk)' : 'Claude Sonnet 5.5 (about 20x the cost)'}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={settings.autoMemory}
+              onChange={(e) => setSettings({ ...settings, autoMemory: e.target.checked })}
+            />
+            Automatic memory: companions save what you tell them after each reply (see the Memory screen)
+          </label>
           <button className="button" type="submit">
             Save settings
           </button>

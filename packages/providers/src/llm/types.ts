@@ -56,3 +56,18 @@ export const emptyUsage = (): TokenUsage => ({
   cacheReadTokens: 0,
   cacheWriteTokens: 0,
 });
+
+/** Runs a request to completion and returns the whole text (for background jobs). */
+export async function completeChat(
+  llm: LLMProvider,
+  request: ChatRequest,
+  signal?: AbortSignal,
+): Promise<{ text: string; usage: TokenUsage }> {
+  let text = '';
+  let usage = emptyUsage();
+  for await (const chunk of llm.streamChat(request, signal)) {
+    if (chunk.type === 'text') text += chunk.text;
+    else usage = chunk.usage;
+  }
+  return { text, usage };
+}

@@ -22,3 +22,5 @@ export { FakeTTSProvider } from './tts/fake.ts';
 
 /** Kept for older imports: these were the Kokoro-specific names. */
 export type { LocalVoiceTuning as KokoroTuning, LocalVoiceDtype as KokoroDtype } from './tts/local.ts';
+export { LocalEmbeddingProvider, FakeEmbeddingProvider, cosine } from './embeddings/local.ts';
+export type { EmbeddingState, LocalEmbeddingOptions, SearchEmbeddingProvider } from './embeddings/local.ts';

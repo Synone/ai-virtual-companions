@@ -4,7 +4,7 @@ A local-first app for practising spoken English with AI companions who feel like
 
 The first companion is **Elena**, a 28-year-old technology researcher from Bristol who lives in London.
 
-> **Status: Phase 2.** Chat with Elena by text and hear her answer in her own voice (local, free). Persistent conversations, a memory inspector, a shared profile, history search, cost tracking, backups and export/import all work. Speech recognition, automatic memory, English coaching and 3D come in later phases (see [Roadmap](#roadmap)).
+> **Status: Phase 3.** Chat with Elena by text and hear her answer in her own voice (local, free). She remembers what you tell her: facts, follow-ups and your past conversations, each memory linked to where it came from. Persistent conversations, history search, cost tracking, backups and export/import all work. Speech recognition, English coaching and 3D come in later phases (see [Roadmap](#roadmap)).
 
 ## Quick start (Windows 11)
 
@@ -45,6 +45,18 @@ Companions speak with a small open voice model that runs on your computer's CPU:
 - Turn voice on or off with the **Voice on/off** button on the chat screen. **Stop** silences her immediately; typing a new message also cuts her off.
 - Pick a different voice or speed in **Companions → Edit → Voice and language**, with a **Preview** button (Pocket TTS ignores the speed).
 - To turn voice off entirely, set `TTS_ENABLED=false` in `.env`. `TTS_PROVIDER=fake` plays test tones instead (useful for development).
+
+## Memory
+
+Companions remember you the way a friend would:
+
+- **Facts about you.** After each reply, Claude Haiku reads the new messages and saves lasting facts ("has a younger sister named Mai"). Facts about you come only from your own words, and each one links to the message it came from (**Memory → source**). When you correct something ("actually I moved jobs"), the old fact is kept as history and the new one replaces it.
+- **Follow-ups and shared moments.** Upcoming events become reminders ("Ask how the interview went"), resolved once you've told her. Running jokes and things Elena said about her own life are kept too, so she stays consistent.
+- **Past conversations.** Each conversation gets a short summary from Elena's point of view, so she knows what you talked about last time.
+- **Recall.** While her memory is small, everything is in her context. As it grows, the most important facts stay and the rest are searched for each message: a small local model (~34 MB, downloaded on first start) finds related facts by meaning, together with keyword search, importance and recency.
+- **Privacy between companions.** Each companion's memories are private to her. **Share** moves a fact to the shared profile, which every companion sees and only you edit.
+- **Your existing chats.** **Memory → Learn from past conversations** reads conversations from before automatic memory existed.
+- Turn automatic memory off in **Settings**. It costs about $0.05 per hour of conversation with Haiku and counts towards the monthly cap.
 
 ## Costs
 
@@ -100,9 +112,9 @@ Architecture and decisions: [`docs/architecture.md`](docs/architecture.md), [`do
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Foundation: storage, migrations, backup/export, Claude provider, app shell | Done |
-| 2 | Elena's voice (local Kokoro TTS), full character editor, local-time awareness | **This release** |
-| 3 | Automatic memory: extraction from conversations, hybrid retrieval, relationship state | Next |
-| 4 | Local speech recognition (Moonshine / Whisper on the Intel NPU), interruption | |
+| 2 | Elena's voice (local Kokoro and Pocket TTS), full character editor, local-time awareness | Done |
+| 3 | Automatic memory: extraction from conversations, hybrid retrieval, relationship state | **This release** |
+| 4 | Local speech recognition (Moonshine / Whisper on the Intel NPU), interruption | Next |
 | 5 | English Practice Mode and IELTS speaking practice | |
 | 6 | 3D Elena (free-tool GLB model, lip sync, expressions) | |
 | 7 | More companions, cloud migration option, phone access | |

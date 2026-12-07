@@ -5,9 +5,12 @@ import type {
   ChatStreamEvent,
   Conversation,
   ConversationMode,
+  MemoryActivity,
   MemoryCategory,
   MemoryItem,
   MemoryScope,
+  MemorySource,
+  RelationshipState,
   Message,
   SystemStatus,
   UsageSummary,
@@ -66,11 +69,15 @@ export const api = {
     request<MemoryItem[]>('GET', `/api/memories?scope=${encodeURIComponent(scope)}&includeInactive=${includeInactive}`),
   createMemory: (input: { scope: MemoryScope; category: MemoryCategory; statement: string; importance?: number }) =>
     request<MemoryItem>('POST', '/api/memories', input),
-  updateMemory: (id: string, patch: Partial<Pick<MemoryItem, 'category' | 'statement' | 'importance' | 'pinned'>>) =>
+  updateMemory: (id: string, patch: Partial<Pick<MemoryItem, 'scope' | 'category' | 'statement' | 'importance' | 'pinned'>>) =>
     request<MemoryItem>('PATCH', `/api/memories/${id}`, patch),
   correctMemory: (id: string, statement: string) =>
     request<MemoryItem>('POST', `/api/memories/${id}/correct`, { statement }),
   deleteMemory: (id: string) => request<void>('DELETE', `/api/memories/${id}`),
+  memorySources: (id: string) => request<MemorySource[]>('GET', `/api/memories/${id}/sources`),
+  memoryActivity: () => request<MemoryActivity>('GET', '/api/memory/activity'),
+  relationship: (characterId: string) => request<RelationshipState>('GET', `/api/characters/${characterId}/relationship`),
+  learnFromHistory: (characterId: string) => request<MemoryActivity>('POST', `/api/characters/${characterId}/learn`),
 
   profile: () => request<UserProfile>('GET', '/api/profile'),
   saveProfile: (profile: UserProfile) => request<UserProfile>('PUT', '/api/profile', profile),

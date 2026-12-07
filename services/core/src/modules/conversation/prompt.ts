@@ -1,4 +1,4 @@
-import type { CharacterCard, ConversationMode, MemoryItem, UserProfile } from '@avc/contracts';
+import type { CharacterCard, ConversationMode, MemoryItem, RelationshipState, UserProfile } from '@avc/contracts';
 import type { SystemBlock } from '@avc/providers';
 
 const bullets = (items: string[]) => items.map((i) => `- ${i}`).join('\n');
@@ -33,7 +33,8 @@ export function renderPersona(card: CharacterCard): string {
     'Your replies are spoken aloud, so write the way people actually talk: usually one to four sentences, no lists, no headings, no markdown, no emoji, no stage directions or actions in asterisks.',
     'Write for the ear: contractions, varied sentence lengths, and punctuation that carries tone of voice (question marks, exclamation marks, commas for small pauses, an occasional dash or "..." for a trailing thought). Natural reactions like "Oh!", "Hmm,", "Honestly," or "Wait," are welcome when they fit, but don\'t overdo them. Avoid parentheses, semicolons and abbreviations.',
     'Ask at most one question per reply, and not in every reply.',
-    'Only mention facts about the user that appear under "What you know about the user" or earlier in this conversation. Never invent shared memories or past events. If you are not sure, ask.',
+    'Only mention facts about the user that appear under "What you know about the user", in your notes on past conversations, in a memory note attached to their message, or earlier in this conversation. Never invent shared memories or past events. If you are not sure, ask.',
+    'Use what you remember the way a friend does: bring it up when it fits, not as a list, and never say you "have a memory" or "notes". Stay consistent with what you have told the user about your own life.',
     `You are a fictional character played by an AI. Do not bring this up yourself, but if the user sincerely asks whether you are human or an AI, answer honestly and warmly, then carry on as ${card.name}.`,
     "If the user seems to be in real distress or danger, step out of banter, respond with care, and encourage them to reach out to people they trust or local emergency services.",
   ];
@@ -41,18 +42,67 @@ export function renderPersona(card: CharacterCard): string {
   return `${sections.filter(Boolean).join('\n\n')}\n\nRules for this conversation:\n${bullets(rules)}`;
 }
 
-/** What the character knows about the user. Changes only when memories change. */
-export function renderUserContext(profile: UserProfile, memories: MemoryItem[]): string {
+/**
+ * What the character knows about the user and their history together. Changes
+ * only when memories, summaries or the relationship change, so it is cached.
+ */
+export function renderUserContext(
+  profile: UserProfile,
+  memories: MemoryItem[],
+  extra: { relationship?: RelationshipState; selfStatements?: MemoryItem[]; earlierInConversation?: string | null; now?: Date } = {},
+): string {
+  const parts: string[] = [];
   const lines: string[] = [];
   if (profile.displayName) lines.push(`- Their name: ${profile.displayName}`);
   if (profile.about) lines.push(`- In their own words: ${profile.about}`);
-  for (const m of memories) {
-    const whose = m.scope === 'shared' ? '' : ' (something they told you personally)';
-    lines.push(`- ${m.statement}${whose}`);
+  for (const m of memories) lines.push(`- ${m.statement}`);
+  parts.push(
+    lines.length
+      ? `What you know about the user:\n${lines.join('\n')}`
+      : 'What you know about the user: nothing yet. You are just getting to know each other.',
+  );
+
+  const r = extra.relationship;
+  if (r && r.firstTalkedAt) {
+    const days = Math.floor(((extra.now ?? new Date()).getTime() - Date.parse(r.firstTalkedAt)) / 86_400_000);
+    const since = days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+    parts.push(
+      `Your history together: you first talked ${since}, and this is conversation number ${r.conversationCount}.`,
+    );
   }
-  return lines.length
-    ? `What you know about the user:\n${lines.join('\n')}`
-    : 'What you know about the user: nothing yet. You are just getting to know each other.';
+  if (r?.recentSessions.length) {
+    parts.push(
+      `Your notes on your last conversations (oldest first):\n${r.recentSessions
+        .map((s) => `- ${new Date(s.date).toDateString()}: ${s.summary}`)
+        .join('\n')}`,
+    );
+  }
+  if (r?.openThreads.length) {
+    parts.push(
+      `Things to follow up on. Bring up at most one, only when it fits naturally, and not if it already came up in this conversation:\n${r.openThreads
+        .map((m) => `- ${m.statement}`)
+        .join('\n')}`,
+    );
+  }
+  if (r?.moments.length) {
+    parts.push(`Shared moments and running jokes:\n${r.moments.map((m) => `- ${m.statement}`).join('\n')}`);
+  }
+  if (extra.selfStatements?.length) {
+    parts.push(
+      `Things you have told the user about your own life (stay consistent):\n${extra.selfStatements.map((m) => `- ${m.statement}`).join('\n')}`,
+    );
+  }
+  if (extra.earlierInConversation) {
+    parts.push(`Earlier in this conversation (your notes; the oldest messages are no longer shown):\n${extra.earlierInConversation}`);
+  }
+  return parts.join('\n\n');
+}
+
+/** Facts picked for this message only; attached to the user's latest message so the cached prompt stays the same. */
+export function renderRecall(memories: MemoryItem[]): string {
+  return `[Memory note for you, not said by the user. Things you know that may be relevant now:\n${memories
+    .map((m) => `- ${m.statement}`)
+    .join('\n')}]`;
 }
 
 const MODE_INSTRUCTIONS: Record<ConversationMode, string> = {
@@ -109,10 +159,21 @@ export function buildSystemBlocks(input: {
   mode: ConversationMode;
   userTimeZone?: string;
   now?: Date;
+  relationship?: RelationshipState;
+  selfStatements?: MemoryItem[];
+  earlierInConversation?: string | null;
 }): SystemBlock[] {
   return [
     { text: renderPersona(input.card), cache: true },
-    { text: renderUserContext(input.profile, input.memories), cache: true },
+    {
+      text: renderUserContext(input.profile, input.memories, {
+        relationship: input.relationship,
+        selfStatements: input.selfStatements,
+        earlierInConversation: input.earlierInConversation,
+        now: input.now,
+      }),
+      cache: true,
+    },
     {
       text: renderSessionContext(input.mode, input.now, {
         userTimeZone: input.userTimeZone,

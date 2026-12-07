@@ -2,7 +2,8 @@ import type { ChatStreamEvent, Message, UsageRecord } from '@avc/contracts';
 import { computeCostUsd, type ChatMessage, type LLMProvider, type TokenUsage } from '@avc/providers';
 import type { Repositories } from '../../repositories/types.ts';
 import type { MemoryRetriever } from '../memory/retriever.ts';
-import { buildSystemBlocks } from './prompt.ts';
+import { relationshipState, selfStatements } from '../memory/relationship.ts';
+import { buildSystemBlocks, renderRecall } from './prompt.ts';
 
 export class ConversationNotFoundError extends Error {}
 export class SpendingCapReachedError extends Error {}
@@ -13,6 +14,8 @@ export interface EngineDeps {
   retriever: MemoryRetriever;
   defaultModel: string;
   maxReplyTokens?: number;
+  /** Called after each reply that was stored (background memory work hooks in here). */
+  onTurnComplete?: (conversationId: string, context: { timeZone?: string }) => void;
 }
 
 /**
@@ -52,8 +55,15 @@ export class ConversationEngine {
     yield { type: 'user_message', message: userMessage };
 
     const model = character.card.model ?? settings.defaultModel ?? this.deps.defaultModel;
-    const memories = retriever.retrieve(character.id, userText);
-    const history = toChatHistory(repos.conversations.recentMessages(conversationId, settings.recentMessageWindow));
+    const { core, relevant } = await retriever.retrieve(character.id, userText);
+    const window = repos.conversations.recentMessages(conversationId, settings.recentMessageWindow + 1);
+    const trimmed = window.length > settings.recentMessageWindow;
+    const history = toChatHistory(trimmed ? window.slice(1) : window);
+    if (relevant.length && history.at(-1)?.role === 'user') {
+      const last = history.at(-1)!;
+      last.content = `${renderRecall(relevant)}\n\n${last.content}`;
+    }
+    const memories = [...core, ...relevant];
 
     let text = '';
     let usage: TokenUsage | null = null;
@@ -66,9 +76,12 @@ export class ConversationEngine {
           system: buildSystemBlocks({
             card: character.card,
             profile: repos.settings.getProfile(),
-            memories,
+            memories: core,
             mode: conversation.mode,
             userTimeZone: context.timeZone,
+            relationship: relationshipState(repos, character, conversationId),
+            selfStatements: selfStatements(repos, character.id),
+            earlierInConversation: trimmed ? conversation.summary : null,
           }),
           messages: history,
           cacheHistoryThrough: history.length >= 2 ? history.length - 2 : undefined,
@@ -114,6 +127,8 @@ export class ConversationEngine {
         costUsd: llm.name === 'fake' ? 0 : computeCostUsd(model, usage),
       });
     }
+
+    if (assistant && !failure) this.deps.onTurnComplete?.(conversationId, context);
 
     if (failure) {
       yield { type: 'error', error: failure };

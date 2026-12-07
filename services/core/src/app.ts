@@ -17,10 +17,11 @@ import {
   type VoiceList,
   UserProfile,
   type ChatStreamEvent,
+  type MemorySource,
   type SystemStatus,
   type UsageSummary,
 } from '@avc/contracts';
-import { LocalTTSProvider, PocketProvider, type LLMProvider, type TTSProvider } from '@avc/providers';
+import { LocalTTSProvider, PocketProvider, type LLMProvider, type SearchEmbeddingProvider, type TTSProvider } from '@avc/providers';
 import { cleanForSpeech, voiceStatus, VoiceRouter } from './modules/voice/index.ts';
 import type { Db } from './db/connection.ts';
 import { getSchemaVersion } from './db/migrations.ts';
@@ -32,7 +33,10 @@ import {
   SpendingCapReachedError,
   currentMonth,
 } from './modules/conversation/engine.ts';
-import { SimpleMemoryRetriever } from './modules/memory/retriever.ts';
+import { HybridMemoryRetriever } from './modules/memory/retriever.ts';
+import { MemorySearchIndex } from './modules/memory/search.ts';
+import { MemoryWorker } from './modules/memory/worker.ts';
+import { relationshipState } from './modules/memory/relationship.ts';
 import { createBackup, listBackups } from './modules/data/backup.ts';
 import { exportBundle, importBundle, ImportError } from './modules/data/exportImport.ts';
 
@@ -41,6 +45,10 @@ export interface AppDeps {
   repos: Repositories;
   llm: LLMProvider;
   tts?: TTSProvider | null;
+  /** Local embeddings for memory search; null = keyword search only. */
+  embeddings?: SearchEmbeddingProvider | null;
+  /** Memory worker timings, for tests. */
+  memoryOptions?: { idleSummaryMs?: number; rollingSummaryEvery?: number };
   appVersion: string;
   defaultModel: string;
   dataDir: string;
@@ -53,12 +61,20 @@ const IdParams = z.object({ id: z.string().min(1) });
 export function buildApp(deps: AppDeps): FastifyInstance {
   const { repos, llm } = deps;
   const app = Fastify({ logger: deps.logger ?? false, bodyLimit: 50 * 1024 * 1024 });
+  const searchIndex = new MemorySearchIndex(repos.memories, deps.embeddings ?? null);
+  const memoryWorker = new MemoryWorker({ repos, llm, index: searchIndex, ...deps.memoryOptions });
+  app.decorate('memoryWorker', memoryWorker);
+  app.addHook('onClose', async () => memoryWorker.stop());
   const engine = new ConversationEngine({
     repos,
     llm,
-    retriever: new SimpleMemoryRetriever(repos.memories),
+    retriever: new HybridMemoryRetriever(repos.memories, searchIndex),
     defaultModel: deps.defaultModel,
+    onTurnComplete: (conversationId, context) => {
+      memoryWorker.afterTurn(conversationId, context).catch((error) => app.log.warn({ error }, 'memory extraction failed'));
+    },
   });
+  void searchIndex.sync().catch(() => undefined);
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof ZodError) {
@@ -126,6 +142,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const body = CreateConversationRequest.parse(request.body);
     if (!repos.characters.get(body.characterId)) return notFound(reply, 'Character');
     const conversation = repos.conversations.create({ ...body, title: NEW_CONVERSATION_TITLE });
+    memoryWorker.conversationStarted(body.characterId, conversation.id).catch(() => undefined);
     return reply.status(201).send(conversation);
   });
 
@@ -282,19 +299,58 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.post('/api/memories', async (request, reply) => {
     const body = CreateMemoryRequest.parse(request.body);
-    return reply.status(201).send(repos.memories.create(body));
+    const item = repos.memories.create(body);
+    void searchIndex.sync().catch(() => undefined);
+    return reply.status(201).send(item);
+  });
+
+  /** The messages a memory was learned from. */
+  app.get('/api/memories/:id/sources', async (request, reply) => {
+    const { id } = IdParams.parse(request.params);
+    const item = repos.memories.get(id);
+    if (!item) return notFound(reply, 'Memory');
+    return repos.conversations.getMessages(item.sourceMessageIds).map((m): MemorySource => ({
+      messageId: m.id,
+      conversationId: m.conversationId,
+      conversationTitle: repos.conversations.get(m.conversationId)?.title ?? '',
+      role: m.role,
+      content: m.content,
+      createdAt: m.createdAt,
+    }));
+  });
+
+  /** Background memory work and the memory search model. */
+  app.get('/api/memory/activity', async () => memoryWorker.activity());
+
+  /** Reads all past conversations with a character for memories (runs in the background). */
+  app.post('/api/characters/:id/learn', async (request, reply) => {
+    const { id } = IdParams.parse(request.params);
+    if (!repos.characters.get(id)) return notFound(reply, 'Character');
+    memoryWorker.learnFromHistory(id).catch(() => undefined);
+    return reply.status(202).send(memoryWorker.activity());
+  });
+
+  app.get('/api/characters/:id/relationship', async (request, reply) => {
+    const { id } = IdParams.parse(request.params);
+    const character = repos.characters.get(id);
+    if (!character) return notFound(reply, 'Character');
+    return relationshipState(repos, character);
   });
 
   app.patch('/api/memories/:id', async (request, reply) => {
     const { id } = IdParams.parse(request.params);
     const patch = UpdateMemoryRequest.parse(request.body);
-    return repos.memories.update(id, patch) ?? notFound(reply, 'Memory');
+    const item = repos.memories.update(id, patch);
+    if (patch.statement) void searchIndex.sync().catch(() => undefined);
+    return item ?? notFound(reply, 'Memory');
   });
 
   app.post('/api/memories/:id/correct', async (request, reply) => {
     const { id } = IdParams.parse(request.params);
     const { statement } = z.object({ statement: z.string().trim().min(1).max(500) }).parse(request.body);
-    return repos.memories.supersede(id, statement) ?? notFound(reply, 'Active memory');
+    const item = repos.memories.supersede(id, statement);
+    void searchIndex.sync().catch(() => undefined);
+    return item ?? notFound(reply, 'Active memory');
   });
 
   app.delete('/api/memories/:id', async (request, reply) => {
@@ -358,3 +414,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
 /** Kyutai's built-in Pocket TTS voices, shown until the model bundle has been downloaded. */
 const POCKET_FALLBACK_VOICES = ['alba', 'marius', 'javert', 'jean', 'fantine', 'cosette', 'eponine', 'azelma'];
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    memoryWorker: MemoryWorker;
+  }
+}

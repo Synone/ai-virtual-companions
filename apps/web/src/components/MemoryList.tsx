@@ -1,10 +1,26 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { MEMORY_CATEGORIES, type MemoryCategory, type MemoryItem, type MemoryScope } from '@avc/contracts';
+import { MEMORY_CATEGORIES, RELATIONSHIP_CATEGORIES, type MemoryCategory, type MemoryItem, type MemoryScope, type MemorySource } from '@avc/contracts';
 import { api } from '../api.ts';
 
-/** Inspect, add, edit, correct, pin and delete the memories in one scope. */
-export function MemoryList({ scope, emptyText }: { scope: MemoryScope; emptyText: string }) {
+const isRelationship = (c: MemoryCategory) => (RELATIONSHIP_CATEGORIES as readonly string[]).includes(c);
+
+/** Inspect, add, edit, correct, pin, share and delete the memories in one scope, with where each came from. */
+export function MemoryList({
+  scope,
+  emptyText,
+  characterName,
+  reloadKey = 0,
+}: {
+  scope: MemoryScope;
+  emptyText: string;
+  /** Set for a character's private memory: enables "Share" and names her own statements. */
+  characterName?: string;
+  /** Changing it reloads the list (e.g. after background memory work). */
+  reloadKey?: number;
+}) {
   const [items, setItems] = useState<MemoryItem[]>([]);
+  const [filter, setFilter] = useState<'all' | 'user' | 'relationship'>('all');
+  const [sources, setSources] = useState<Record<string, MemorySource[] | 'loading'>>({});
   const [showHistory, setShowHistory] = useState(false);
   const [statement, setStatement] = useState('');
   const [category, setCategory] = useState<MemoryCategory>('other');
@@ -21,7 +37,23 @@ export function MemoryList({ scope, emptyText }: { scope: MemoryScope; emptyText
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope, showHistory]);
+  }, [scope, showHistory, reloadKey]);
+
+  const label = (c: MemoryCategory) =>
+    c === 'self' ? `${characterName ?? 'Companion'} said` : c === 'thread' ? 'follow-up' : c;
+  const visible = items.filter((m) =>
+    filter === 'all' ? true : filter === 'relationship' ? isRelationship(m.category) : !isRelationship(m.category),
+  );
+
+  async function toggleSources(item: MemoryItem) {
+    if (sources[item.id]) {
+      setSources(({ [item.id]: _, ...rest }) => rest);
+      return;
+    }
+    setSources((s) => ({ ...s, [item.id]: 'loading' }));
+    const list = await api.memorySources(item.id).catch(() => []);
+    setSources((s) => ({ ...s, [item.id]: list }));
+  }
 
   async function add(e: FormEvent) {
     e.preventDefault();
@@ -50,21 +82,49 @@ export function MemoryList({ scope, emptyText }: { scope: MemoryScope; emptyText
           Add
         </button>
       </form>
-      <label className="check">
-        <input type="checkbox" checked={showHistory} onChange={(e) => setShowHistory(e.target.checked)} /> Show corrected (older) versions
-      </label>
+      <div className="row memory-filters">
+        {characterName && (
+          <select value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} aria-label="Show">
+            <option value="all">Everything</option>
+            <option value="user">Facts about you</option>
+            <option value="relationship">Follow-ups, moments, what {characterName} said</option>
+          </select>
+        )}
+        <label className="check">
+          <input type="checkbox" checked={showHistory} onChange={(e) => setShowHistory(e.target.checked)} /> Show corrected and resolved
+        </label>
+      </div>
       {error && <div className="banner error">{error}</div>}
-      {items.length === 0 && <p className="muted">{emptyText}</p>}
+      {visible.length === 0 && <p className="muted">{emptyText}</p>}
       <ul>
-        {items.map((item) => (
+        {visible.map((item) => (
           <li key={item.id} className={`memory ${item.status}`}>
-            <span className="cat">{item.category}</span>
+            <span className="cat">{label(item.category)}</span>
             {editing === item.id ? (
               <input value={editText} onChange={(e) => setEditText(e.target.value)} autoFocus />
             ) : (
               <span className="statement">
                 {item.statement}
-                {item.status === 'superseded' && <span className="tag">corrected</span>}
+                {item.status === 'superseded' && <span className="tag">{item.category === 'thread' ? 'resolved' : 'corrected'}</span>}
+                {item.sourceMessageIds.length > 0 && (
+                  <button className="tag tag-button" title="Show the messages this came from" onClick={() => void toggleSources(item)}>
+                    {sources[item.id] ? 'hide source' : 'source'}
+                  </button>
+                )}
+                {sources[item.id] && (
+                  <span className="sources">
+                    {sources[item.id] === 'loading'
+                      ? 'Loading…'
+                      : (sources[item.id] as MemorySource[]).map((src) => (
+                          <span key={src.messageId} className="source">
+                            <span className="muted">
+                              {src.role === 'user' ? 'You' : (characterName ?? 'Companion')}, {new Date(src.createdAt).toLocaleDateString()}:
+                            </span>{' '}
+                            “{src.content.length > 220 ? `${src.content.slice(0, 217)}…` : src.content}”
+                          </span>
+                        ))}
+                  </span>
+                )}
               </span>
             )}
             {item.status === 'active' && (
@@ -87,6 +147,15 @@ export function MemoryList({ scope, emptyText }: { scope: MemoryScope; emptyText
                     >
                       {item.pinned ? 'Pinned' : 'Pin'}
                     </button>
+                    {characterName && !isRelationship(item.category) && (
+                      <button
+                        className="button small ghost"
+                        title="Move to the shared profile, so every companion knows it"
+                        onClick={() => void api.updateMemory(item.id, { scope: 'shared' }).then(load)}
+                      >
+                        Share
+                      </button>
+                    )}
                     <button
                       className="button small ghost"
                       onClick={() => {

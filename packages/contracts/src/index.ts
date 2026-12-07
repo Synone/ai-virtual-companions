@@ -252,7 +252,15 @@ export const MEMORY_CATEGORIES = [
   'events',
   'english',
   'other',
+  /** Something the character said about her own life that she must stay consistent with. */
+  'self',
+  /** Something to follow up on later ("Ask how the interview went"). Superseded = resolved. */
+  'thread',
+  /** A shared moment or running joke between the user and the character. */
+  'moment',
 ] as const;
+/** Categories that describe the relationship rather than facts about the user. */
+export const RELATIONSHIP_CATEGORIES = ['self', 'thread', 'moment'] as const;
 export const MemoryCategory = z.enum(MEMORY_CATEGORIES);
 export type MemoryCategory = z.infer<typeof MemoryCategory>;
 
@@ -282,6 +290,8 @@ export const CreateMemoryRequest = z.object({
 });
 
 export const UpdateMemoryRequest = z.object({
+  /** Move a fact between a character's private memory and the shared profile. */
+  scope: MemoryScope.optional(),
   category: MemoryCategory.optional(),
   statement: z.string().trim().min(1).max(500).optional(),
   importance: z.number().int().min(1).max(5).optional(),
@@ -291,6 +301,41 @@ export const UpdateMemoryRequest = z.object({
 // ---------------------------------------------------------------------------
 // Profile, settings, usage
 // ---------------------------------------------------------------------------
+
+/** Where a memory came from: the messages it cites, with the conversation they belong to. */
+export const MemorySource = z.object({
+  messageId: Id,
+  conversationId: Id,
+  conversationTitle: z.string(),
+  role: z.enum(['user', 'assistant']),
+  content: z.string(),
+  createdAt: IsoDate,
+});
+export type MemorySource = z.infer<typeof MemorySource>;
+
+/** How a character's relationship with the user stands. */
+export const RelationshipState = z.object({
+  characterId: Id,
+  stage: z.string(),
+  firstTalkedAt: IsoDate.nullable(),
+  conversationCount: z.number().int(),
+  messageCount: z.number().int(),
+  openThreads: z.array(MemoryItem),
+  moments: z.array(MemoryItem),
+  recentSessions: z.array(z.object({ conversationId: Id, title: z.string(), summary: z.string(), date: IsoDate })),
+});
+export type RelationshipState = z.infer<typeof RelationshipState>;
+
+/** Background memory work, for the UI. */
+export const MemoryActivity = z.object({
+  autoMemory: z.boolean(),
+  /** Local embedding model used for memory search. */
+  search: z.object({ state: z.enum(['disabled', 'idle', 'loading', 'ready', 'error']), progress: z.number().nullable(), error: z.string().nullable() }),
+  pending: z.number().int(),
+  lastError: z.string().nullable(),
+  lastRunAt: IsoDate.nullable(),
+});
+export type MemoryActivity = z.infer<typeof MemoryActivity>;
 
 export const UserProfile = z.object({
   displayName: z.string().max(80).default(''),
@@ -312,6 +357,10 @@ export const AppSettings = z.object({
   pocketDtype: z.enum(['q8', 'fp32']).default('q8'),
   /** CPU threads for Pocket TTS. It is designed for two cores. 0 = automatic. */
   pocketThreads: z.number().int().min(0).max(32).default(2),
+  /** Companions save what you tell them automatically (Claude Haiku reads each new turn). */
+  autoMemory: z.boolean().default(true),
+  /** Model for background memory work: extraction and conversation summaries. */
+  memoryModel: ModelId.default('claude-haiku-5-5'),
 });
 export type AppSettings = z.infer<typeof AppSettings>;
 

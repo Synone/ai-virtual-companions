@@ -4,7 +4,7 @@ import { FakeProvider } from '@avc/providers';
 import { ELENA_ID } from '../src/modules/characters/index.ts';
 import { toChatHistory } from '../src/modules/conversation/engine.ts';
 import { renderPersona } from '../src/modules/conversation/prompt.ts';
-import { parseSse, testApp } from './helpers.ts';
+import { parseSse, testApp, isReplyRequest } from './helpers.ts';
 
 async function startConversation(app: Awaited<ReturnType<typeof testApp>>['app']) {
   const res = await app.inject({ method: 'POST', url: '/api/conversations', payload: { characterId: ELENA_ID } });
@@ -38,7 +38,7 @@ describe('chat API', () => {
     let captured: ChatRequest | null = null;
     const spy = new FakeProvider({
       reply: (req) => {
-        captured = req;
+        if (isReplyRequest(req)) captured = req;
         return 'ok';
       },
     });

@@ -106,6 +106,23 @@ export const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 2,
+    name: 'automatic memory: cursors and embeddings',
+    sql: /* sql */ `
+      -- How far background work has read each conversation (a message id; ids sort by time).
+      ALTER TABLE conversations ADD COLUMN memory_cursor TEXT;
+      ALTER TABLE conversations ADD COLUMN summary_cursor TEXT;
+
+      -- Derived data: vectors for memory search. Rebuilt from statements whenever missing or stale.
+      CREATE TABLE memory_embeddings (
+        memory_id  TEXT PRIMARY KEY REFERENCES memories(id) ON DELETE CASCADE,
+        model      TEXT NOT NULL,
+        statement  TEXT NOT NULL,       -- the statement the vector was computed from
+        vector     BLOB NOT NULL        -- little-endian float32
+      );
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS.at(-1)!.version;

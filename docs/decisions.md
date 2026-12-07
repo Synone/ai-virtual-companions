@@ -2,6 +2,22 @@
 
 Short records of choices that shape the code. Newest first.
 
+## 2026-12-07 — Phase 3 decisions
+
+**Extract after every reply, with Haiku, in the background.** Haiku 5.5 costs $0.10 per million input tokens, so reading each turn (~3,000 tokens) costs about $0.05 per hour of conversation. Fresh memories are usable on the very next turn. The work runs after the reply is sent, one job at a time, and pauses at the monthly cap. A per-conversation cursor records what has been read, so a failed call is retried after the next turn and nothing is read twice.
+
+**The model proposes, code decides.** The model returns JSON operations (add / update / resolve) that cite short message labels (U1, A1) and memory labels (M1). Code drops anything that cites no new message, cites the wrong speaker (facts about the user must cite the user; the character's own statements must cite her), refers to an unknown memory, or repeats a known statement. Unreadable output skips the batch instead of retrying it forever.
+
+**New memories are private to the character.** Automatic memory never writes the shared profile; the user moves a fact there with **Share**. This keeps the plan's rule that every companion only knows what the user chose to share with all of them.
+
+**Relationship state reuses memory items.** Follow-ups (`thread`), shared moments (`moment`) and the character's own statements (`self`) are memory categories, so they get sources, editing, history and export for free. A resolved thread is marked superseded with no successor and keeps the message that resolved it.
+
+**Episodic memory is a rolling summary per conversation**, written as the character's notes in the second person, updated every 16 messages, when a conversation is idle for 10 minutes, and when a new one starts. The last three appear in the prompt; the current conversation's summary replaces messages that have left the recent-message window.
+
+**Stable core + per-message recall, to keep the prompt cache.** While all facts fit the budget (~1,500 tokens), they all sit in the cached system block. Beyond that, the cached block keeps pinned and important facts, and the rest are scored per message (55% vector similarity, 25% keyword rank, 12% importance, 8% recency) and attached to the latest user message as a note, which is never cached anyway.
+
+**Embeddings: BGE small, INT8, local, in plain SQLite.** `Xenova/bge-small-en-v1.5` (384 dimensions, ~34 MB) runs through Transformers.js on the CPU. Vectors are stored as BLOBs next to their statement and compared in JavaScript, which is fast for thousands of memories. sqlite-vec is not needed at this size and is still pre-v1; the `MemorySearchIndex` interface leaves room for it. Vectors are derived data: recomputed when a statement or the model changes, never exported. A reply never waits for the model download: search falls back to keywords until it is ready.
+
 ## 2026-12-07 — Phase 2 decisions
 
 **Kokoro runs in the backend (Node), not the browser.** ONNX Runtime for Node uses native CPU code and is faster than the browser's WebAssembly build, and it keeps one model in memory for every tab. The UI asks `POST /api/voice/speak` for one sentence at a time and gets a WAV back.

@@ -243,6 +243,51 @@ function conversationRepository(db: Db): ConversationRepository {
       for (const c of conversations) insConv.run(c);
       for (const m of messages) insertMessage.run(m);
     },
+    messagesAfter: (conversationId, afterId, limit) =>
+      db
+        .prepare(
+          `SELECT * FROM messages WHERE conversation_id = ? AND deleted_at IS NULL AND (? IS NULL OR id > ?)
+           ORDER BY created_at, id LIMIT ?`,
+        )
+        .all(conversationId, afterId, afterId, limit)
+        .map(toMessage),
+    messagesBefore: (conversationId, beforeId, limit) =>
+      db
+        .prepare(
+          `SELECT * FROM (
+             SELECT * FROM messages WHERE conversation_id = ? AND deleted_at IS NULL AND id <= ?
+             ORDER BY created_at DESC, id DESC LIMIT ?
+           ) ORDER BY created_at, id`,
+        )
+        .all(conversationId, beforeId, limit)
+        .map(toMessage),
+    getMessages: (ids) => {
+      if (ids.length === 0) return [];
+      return db
+        .prepare(`SELECT * FROM messages WHERE id IN (${ids.map(() => '?').join(', ')}) ORDER BY created_at, id`)
+        .all(...ids)
+        .map(toMessage);
+    },
+    cursors: (id) => {
+      const row = db.prepare('SELECT memory_cursor, summary_cursor FROM conversations WHERE id = ?').get(id) as Row | undefined;
+      return { memory: row?.memory_cursor ?? null, summary: row?.summary_cursor ?? null };
+    },
+    setMemoryCursor: (id, messageId) => {
+      db.prepare('UPDATE conversations SET memory_cursor = ? WHERE id = ?').run(messageId, id);
+    },
+    setSummary: (id, summary, throughMessageId) => {
+      db.prepare('UPDATE conversations SET summary = ?, summary_cursor = ? WHERE id = ?').run(summary, throughMessageId, id);
+    },
+    stats: (characterId) => {
+      const row = db
+        .prepare(
+          `SELECT MIN(c.started_at) AS first, COUNT(DISTINCT c.id) AS conversations, COUNT(m.id) AS messages
+           FROM conversations c JOIN messages m ON m.conversation_id = c.id AND m.deleted_at IS NULL
+           WHERE c.character_id = ? AND c.deleted_at IS NULL`,
+        )
+        .get(characterId) as Row;
+      return { firstStartedAt: row.first ?? null, conversations: row.conversations, messages: row.messages };
+    },
   };
 }
 
@@ -283,9 +328,11 @@ function memoryRepository(db: Db): MemoryRepository {
         .map(toMemory),
     get,
     create: ({ scope, category, statement, importance = 3, pinned = false, sourceMessageIds = [] }) => {
-      const now = nowIso();
+      // Strictly increasing ids, so memories sort in the order they were made.
+      const ts = monotonicNow();
+      const now = new Date(ts).toISOString();
       const item: MemoryItem = {
-        id: uuidv7(),
+        id: uuidv7(ts),
         scope,
         category,
         statement,
@@ -305,8 +352,9 @@ function memoryRepository(db: Db): MemoryRepository {
       const current = get(id);
       if (!current) return null;
       db.prepare(
-        'UPDATE memories SET category = ?, statement = ?, importance = ?, pinned = ?, updated_at = ? WHERE id = ?',
+        'UPDATE memories SET scope = ?, category = ?, statement = ?, importance = ?, pinned = ?, updated_at = ? WHERE id = ?',
       ).run(
+        patch.scope ?? current.scope,
         patch.category ?? current.category,
         patch.statement ?? current.statement,
         patch.importance ?? current.importance,
@@ -320,11 +368,12 @@ function memoryRepository(db: Db): MemoryRepository {
       const current = get(id);
       if (!current || current.status !== 'active') return null;
       return db.transaction(() => {
-        const now = nowIso();
+        const ts = monotonicNow();
+        const now = new Date(ts).toISOString();
         db.prepare("UPDATE memories SET status = 'superseded', updated_at = ? WHERE id = ?").run(now, id);
         const item: MemoryItem = {
           ...current,
-          id: uuidv7(),
+          id: uuidv7(ts),
           statement: newStatement,
           sourceMessageIds,
           status: 'active',
@@ -336,6 +385,17 @@ function memoryRepository(db: Db): MemoryRepository {
         insertItem(item);
         return item;
       })();
+    },
+    resolve: (id, sourceMessageIds) => {
+      const current = get(id);
+      if (!current || current.status !== 'active') return null;
+      const sources = [...new Set([...current.sourceMessageIds, ...sourceMessageIds])];
+      db.prepare("UPDATE memories SET status = 'superseded', source_message_ids = ?, updated_at = ? WHERE id = ?").run(
+        JSON.stringify(sources),
+        nowIso(),
+        id,
+      );
+      return get(id);
     },
     remove: (id) =>
       db.transaction(() => {
@@ -366,6 +426,36 @@ function memoryRepository(db: Db): MemoryRepository {
       const now = nowIso();
       db.transaction(() => ids.forEach((id) => stmt.run(now, id)))();
     },
+    embeddings: (scopes, model) => {
+      if (scopes.length === 0) return [];
+      return db
+        .prepare(
+          `SELECT e.memory_id, e.vector FROM memory_embeddings e JOIN memories m ON m.id = e.memory_id
+           WHERE m.status = 'active' AND e.model = ? AND e.statement = m.statement
+             AND m.scope IN (${scopes.map(() => '?').join(', ')})`,
+        )
+        .all(model, ...scopes)
+        .map((r) => {
+          const buf = (r as Row).vector as Buffer;
+          const copy = new Uint8Array(buf).buffer; // aligned copy
+          return { id: (r as Row).memory_id as string, vector: new Float32Array(copy) };
+        });
+    },
+    saveEmbedding: (id, model, statement, vector) => {
+      db.prepare(
+        `INSERT INTO memory_embeddings (memory_id, model, statement, vector) VALUES (?, ?, ?, ?)
+         ON CONFLICT(memory_id) DO UPDATE SET model = excluded.model, statement = excluded.statement, vector = excluded.vector`,
+      ).run(id, model, statement, Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength));
+    },
+    needingEmbedding: (model, limit) =>
+      db
+        .prepare(
+          `SELECT m.* FROM memories m LEFT JOIN memory_embeddings e ON e.memory_id = m.id
+           WHERE m.status = 'active' AND (e.memory_id IS NULL OR e.model != ? OR e.statement != m.statement)
+           ORDER BY m.created_at LIMIT ?`,
+        )
+        .all(model, limit)
+        .map(toMemory),
     listAllForExport: () => db.prepare('SELECT * FROM memories ORDER BY created_at').all().map(toMemory),
     insertRaw: (items) => {
       // Insert in creation order so supersedes_id references already exist.
@@ -454,6 +544,7 @@ export function createSqliteRepositories(db: Db): Repositories {
         DELETE FROM messages;
         DELETE FROM conversations;
         UPDATE memories SET supersedes_id = NULL;
+        DELETE FROM memory_embeddings;
         DELETE FROM memories;
         DELETE FROM characters;
         DELETE FROM kv;

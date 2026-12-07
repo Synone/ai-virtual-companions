@@ -23,6 +23,8 @@ export interface CoreConfig {
   /** "kokoro" (default) or "fake" (test tones, for offline UI testing). */
   ttsProvider: 'kokoro' | 'fake';
   modelsDir: string;
+  /** Memory search: "local" embeddings (default, ~34 MB model) or "keyword" only. */
+  memorySearch: 'local' | 'keyword';
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
@@ -52,5 +54,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     ttsEnabled: !/^(false|0|off|no)$/i.test(env.TTS_ENABLED?.trim() ?? ''),
     ttsProvider: env.TTS_PROVIDER?.trim().toLowerCase() === 'fake' ? 'fake' : 'kokoro',
     modelsDir: path.join(dataDir, 'models'),
+    memorySearch: env.MEMORY_SEARCH?.trim().toLowerCase() === 'keyword' ? 'keyword' : 'local',
   };
 }

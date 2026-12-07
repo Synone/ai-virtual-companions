@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { ClaudeProvider, FakeProvider, FakeTTSProvider, KokoroProvider, PocketProvider, type LLMProvider, type TTSProvider } from '@avc/providers';
+import { ClaudeProvider, FakeProvider, FakeTTSProvider, KokoroProvider, LocalEmbeddingProvider, PocketProvider, type LLMProvider, type SearchEmbeddingProvider, type TTSProvider } from '@avc/providers';
 import type { CoreConfig } from './config.ts';
 import { openDatabase, type Db } from './db/connection.ts';
 import { migrate } from './db/migrations.ts';
@@ -15,6 +15,8 @@ export interface Runtime {
   llm: LLMProvider;
   /** Local text-to-speech, or null when turned off. */
   tts: TTSProvider | null;
+  /** Local embeddings for memory search, or null for keyword search only. */
+  embeddings: SearchEmbeddingProvider | null;
   /** Human-readable startup notes, printed to the console. */
   notes: string[];
 }
@@ -72,7 +74,16 @@ export function bootstrap(config: CoreConfig): Runtime {
     notes.push('Voice: loading Kokoro (the first start downloads the model, about 310 MB)');
   }
 
-  return { db, repos, llm, tts, notes };
+  let embeddings: SearchEmbeddingProvider | null = null;
+  if (config.memorySearch === 'local') {
+    const local = new LocalEmbeddingProvider({ cacheDir: config.modelsDir });
+    local.warmUp(); // first start downloads ~34 MB
+    embeddings = local;
+  } else {
+    notes.push('Memory search: keywords only (MEMORY_SEARCH=keyword)');
+  }
+
+  return { db, repos, llm, tts, embeddings, notes };
 }
 
 /** One automatic snapshot per calendar day (UTC). Returns true if it made one. */

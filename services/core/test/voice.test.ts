@@ -6,7 +6,7 @@ import { cleanForSpeech, VoiceRouter } from '../src/modules/voice/index.ts';
 import { renderSessionContext } from '../src/modules/conversation/prompt.ts';
 import { ELENA_ID, seedDefaultCharacters, upgradeSeededCharacters } from '../src/modules/characters/index.ts';
 import { elenaCard } from '../src/modules/characters/seed/elena.ts';
-import { memoryDb, tempDir, testApp } from './helpers.ts';
+import { isReplyRequest, memoryDb, tempDir, testApp } from './helpers.ts';
 
 function fakeKokoro(onGenerate?: (text: string, voice: string) => void) {
   return new KokoroProvider({
@@ -118,7 +118,7 @@ describe('local time', () => {
 
   it('sends the user time zone from the chat request into the prompt', async () => {
     let captured: ChatRequest | null = null;
-    const { app } = testApp(new FakeProvider({ reply: (r) => ((captured = r), 'ok') }));
+    const { app } = testApp(new FakeProvider({ reply: (r) => (isReplyRequest(r) && (captured = r), 'ok') }));
     const conv = (await app.inject({ method: 'POST', url: '/api/conversations', payload: { characterId: ELENA_ID } })).json();
     await app.inject({
       method: 'POST',
