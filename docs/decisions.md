@@ -2,6 +2,20 @@
 
 Short records of choices that shape the code. Newest first.
 
+## 2026-12-07 — Phase 2 decisions
+
+**Kokoro runs in the backend (Node), not the browser.** ONNX Runtime for Node uses native CPU code and is faster than the browser's WebAssembly build, and it keeps one model in memory for every tab. The UI asks `POST /api/voice/speak` for one sentence at a time and gets a WAV back.
+
+**Speak sentence by sentence while the reply streams.** The UI splits the streamed text into sentences and requests each as soon as it's complete, so Elena starts talking about one sentence after the text starts. The backend synthesises one sentence at a time (no CPU contention); the UI plays them strictly in order and prefetches the next.
+
+**q8 model (~90 MB).** The 8-bit model is a good size/quality trade-off on a laptop CPU. It downloads once from Hugging Face into `data/models` and loads at startup.
+
+**Mouth driven by audio loudness.** The 2D portrait's mouth follows the measured loudness of the playing audio. Real visemes come with the 3D model in Phase 6.
+
+**Time zones.** The browser sends the user's IANA time zone with each message, and each character can have one (`Europe/London` for Elena), so greetings fit the user's time of day and Elena can mention her own.
+
+**Built-in character upgrades fill gaps only.** New fields for Elena (time zone) are added to an existing database on startup without overwriting anything the user edited.
+
 ## 2026-12-07 — Phase 1 decisions
 
 **Web app first, no desktop shell.** The owner asked for a web application first. The UI runs in Chrome/Edge at localhost and the backend listens on 127.0.0.1 only. Electron or a phone web app can be added later without changing the core.

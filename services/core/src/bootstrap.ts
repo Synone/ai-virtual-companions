@@ -1,17 +1,19 @@
 import { existsSync } from 'node:fs';
-import { ClaudeProvider, FakeProvider, type LLMProvider } from '@avc/providers';
+import { ClaudeProvider, FakeProvider, FakeTTSProvider, KokoroProvider, type LLMProvider, type TTSProvider } from '@avc/providers';
 import type { CoreConfig } from './config.ts';
 import { openDatabase, type Db } from './db/connection.ts';
 import { migrate } from './db/migrations.ts';
 import { createSqliteRepositories } from './repositories/sqlite/index.ts';
 import type { Repositories } from './repositories/types.ts';
 import { createBackup, listBackups, recoverIfCorrupt } from './modules/data/backup.ts';
-import { seedDefaultCharacters } from './modules/characters/index.ts';
+import { seedDefaultCharacters, upgradeSeededCharacters } from './modules/characters/index.ts';
 
 export interface Runtime {
   db: Db;
   repos: Repositories;
   llm: LLMProvider;
+  /** Local text-to-speech, or null when turned off. */
+  tts: TTSProvider | null;
   /** Human-readable startup notes, printed to the console. */
   notes: string[];
 }
@@ -31,6 +33,8 @@ export function bootstrap(config: CoreConfig): Runtime {
 
   const repos = createSqliteRepositories(db);
   if (seedDefaultCharacters(repos)) notes.push('Created the first companion: Elena');
+  const upgraded = upgradeSeededCharacters(repos);
+  if (upgraded.length) notes.push(`Updated built-in profile: ${upgraded.join(', ')}`);
 
   try {
     if (createDailyBackupIfMissing(db, config.backupDir)) notes.push('Daily backup saved');
@@ -47,7 +51,18 @@ export function bootstrap(config: CoreConfig): Runtime {
   }
   if (config.llmProvider === 'fake') notes.push('Offline test mode (no API key): replies are canned.');
 
-  return { db, repos, llm, notes };
+  let tts: TTSProvider | null = null;
+  if (config.ttsEnabled && config.ttsProvider === 'fake') {
+    tts = new FakeTTSProvider();
+    notes.push('Voice: test tones (TTS_PROVIDER=fake)');
+  } else if (config.ttsEnabled) {
+    const kokoro = new KokoroProvider({ cacheDir: config.modelsDir });
+    kokoro.warmUp(); // load now (first run downloads ~90 MB) so the first reply can speak
+    tts = kokoro;
+    notes.push('Voice: loading Kokoro (the first start downloads the model, about 90 MB)');
+  }
+
+  return { db, repos, llm, tts, notes };
 }
 
 /** One automatic snapshot per calendar day (UTC). Returns true if it made one. */

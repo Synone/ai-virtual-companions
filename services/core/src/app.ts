@@ -7,13 +7,15 @@ import {
   CreateMemoryRequest,
   MemoryScope,
   SendMessageRequest,
+  SpeakRequest,
   UpdateMemoryRequest,
   UserProfile,
   type ChatStreamEvent,
   type SystemStatus,
   type UsageSummary,
 } from '@avc/contracts';
-import type { LLMProvider } from '@avc/providers';
+import type { LLMProvider, TTSProvider } from '@avc/providers';
+import { cleanForSpeech, voiceStatus } from './modules/voice/index.ts';
 import type { Db } from './db/connection.ts';
 import { getSchemaVersion } from './db/migrations.ts';
 import type { Repositories } from './repositories/types.ts';
@@ -32,6 +34,7 @@ export interface AppDeps {
   db: Db;
   repos: Repositories;
   llm: LLMProvider;
+  tts?: TTSProvider | null;
   appVersion: string;
   defaultModel: string;
   dataDir: string;
@@ -138,12 +141,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
    */
   app.post('/api/conversations/:id/messages', async (request, reply) => {
     const { id } = IdParams.parse(request.params);
-    const { content } = SendMessageRequest.parse(request.body);
+    const { content, timeZone } = SendMessageRequest.parse(request.body);
     const controller = new AbortController();
 
     // Validate up front so errors return normal JSON, not a broken stream.
     if (!repos.conversations.get(id)) return notFound(reply, 'Conversation');
-    const generator = engine.reply(id, content, controller.signal);
+    const generator = engine.reply(id, content, controller.signal, { timeZone });
     const first = await generator.next(); // throws cap or not-found errors before streaming starts
 
     reply.hijack();
@@ -168,6 +171,44 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     } finally {
       finished = true;
       res.end();
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Voice (local text-to-speech)
+  // -------------------------------------------------------------------------
+
+  app.get('/api/voice/status', async () => voiceStatus(deps.tts ?? null));
+
+  /** Speaks one sentence (or a short passage) and returns it as a WAV file. */
+  app.post('/api/voice/speak', async (request, reply) => {
+    const tts = deps.tts;
+    if (!tts) return reply.status(503).send({ error: 'Voice is turned off (TTS_ENABLED=false).' });
+    const body = SpeakRequest.parse(request.body);
+    const text = cleanForSpeech(body.text);
+    if (!text) return reply.status(204).send();
+
+    const controller = new AbortController();
+    // The browser dropping the request (user pressed Stop) cancels synthesis.
+    reply.raw.on('close', () => {
+      if (!reply.raw.writableFinished) controller.abort();
+    });
+    try {
+      const parts: Uint8Array[] = [];
+      for await (const chunk of tts.synthesize(text, body.voice, controller.signal, body.speed)) parts.push(chunk.audio);
+      if (parts.length === 0) return reply.status(204).send();
+      return reply
+        .header('Content-Type', 'audio/wav')
+        .header('Cache-Control', 'no-store')
+        .send(Buffer.concat(parts));
+    } catch (error) {
+      const status = voiceStatus(tts);
+      return reply.status(503).send({
+        error:
+          status.state === 'error'
+            ? `The voice model could not load: ${status.error}`
+            : `Speech failed: ${(error as Error).message}`,
+      });
     }
   });
 

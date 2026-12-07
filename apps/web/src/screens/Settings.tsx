@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { KNOWN_MODELS, type AppSettings, type SystemStatus, type UsageSummary } from '@avc/contracts';
+import { KNOWN_MODELS, type AppSettings, type SystemStatus, type UsageSummary, type VoiceStatus } from '@avc/contracts';
 import { api } from '../api.ts';
 
 export function SettingsScreen({ status }: { status: SystemStatus | null }) {
@@ -7,12 +7,14 @@ export function SettingsScreen({ status }: { status: SystemStatus | null }) {
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [backups, setBackups] = useState<Array<{ name: string; sizeBytes: number; createdAt: string }>>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const [voice, setVoice] = useState<VoiceStatus | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const refresh = () => {
     api.settings().then(setSettings).catch(() => undefined);
     api.usage().then(setUsage).catch(() => undefined);
     api.backups().then(setBackups).catch(() => undefined);
+    api.voiceStatus().then(setVoice).catch(() => undefined);
   };
   useEffect(refresh, []);
 
@@ -143,6 +145,17 @@ export function SettingsScreen({ status }: { status: SystemStatus | null }) {
         ))}
       </ul>
       <p className="muted small">To restore a backup, stop the app and run <code>npm run restore</code>.</p>
+
+      <h2>Voice</h2>
+      <p className="muted small">
+        {voice === null && 'Checking…'}
+        {voice?.state === 'disabled' && 'Turned off (TTS_ENABLED=false in .env).'}
+        {voice?.state === 'ready' && 'Ready. Companions speak with Kokoro, running on this computer (free, private).'}
+        {(voice?.state === 'loading' || voice?.state === 'idle') &&
+          `Loading the voice model${voice.progress != null && voice.progress < 100 ? ` (downloading ${voice.progress}%, first time only)` : '…'}`}
+        {voice?.state === 'error' && `Could not load the voice model: ${voice.error}`}
+      </p>
+      <p className="muted small">Each companion's voice and speed are set in their profile (Companions → Edit).</p>
 
       <h2>System</h2>
       {status && (

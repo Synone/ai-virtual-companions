@@ -70,7 +70,9 @@ export const elenaCard: CharacterCardInput = {
       'Warm, feminine, articulate female voice, about 28–32. Clear, natural pronunciation, expressive intonation, natural pauses and emotional variation. Never robotic or theatrical.',
     accent: 'British (London), natural and not exaggerated',
     ttsVoice: 'bf_emma',
+    speed: 1,
   },
+  timeZone: 'Europe/London',
   language: {
     defaultLevel: 'B2–C1',
     guidelines: [

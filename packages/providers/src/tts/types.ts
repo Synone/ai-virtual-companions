@@ -23,8 +23,8 @@ export interface SpeechChunk {
 export interface TTSProvider {
   readonly name: string;
   isReady(): boolean;
-  /** Synthesise one sentence (or short passage) in the given voice. */
-  synthesize(text: string, voice: string, signal?: AbortSignal): AsyncIterable<SpeechChunk>;
+  /** Synthesise one sentence (or short passage) in the given voice. Speed 1 = normal. */
+  synthesize(text: string, voice: string, signal?: AbortSignal, speed?: number): AsyncIterable<SpeechChunk>;
 }
 
 export type TranscriptEvent =

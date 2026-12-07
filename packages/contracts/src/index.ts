@@ -54,9 +54,13 @@ export const CharacterCard = z.object({
   voice: z.object({
     description: z.string().default(''),
     accent: z.string().default(''),
-    /** Voice id for the local TTS engine (Kokoro), e.g. "bf_emma". Used from Phase 2. */
+    /** Voice id for the local TTS engine (Kokoro), e.g. "bf_emma". See VOICE_OPTIONS. */
     ttsVoice: z.string().default(''),
+    /** Speaking speed, 1 = normal. */
+    speed: z.number().min(0.5).max(1.5).default(1),
   }),
+  /** IANA time zone where the character lives, e.g. "Europe/London". */
+  timeZone: z.string().optional(),
   language: z.object({
     defaultLevel: z.string().default('B2-C1'),
     guidelines: z.array(z.string()).default([]),
@@ -122,7 +126,60 @@ export type Message = z.infer<typeof Message>;
 
 export const SendMessageRequest = z.object({
   content: z.string().trim().min(1).max(8000),
+  /** The user's IANA time zone from the browser, so the character knows their local time. */
+  timeZone: z.string().max(64).optional(),
 });
+
+// ---------------------------------------------------------------------------
+// Voice (local text-to-speech)
+// ---------------------------------------------------------------------------
+
+export interface VoiceOption {
+  id: string;
+  name: string;
+  accent: 'British' | 'American';
+  gender: 'Female' | 'Male';
+  /** Quality grade published with the Kokoro model (A best). */
+  grade: string;
+}
+
+/** Kokoro-82M v1.0 English voices, best-rated first within each group. */
+export const VOICE_OPTIONS: VoiceOption[] = [
+  { id: 'bf_emma', name: 'Emma', accent: 'British', gender: 'Female', grade: 'B-' },
+  { id: 'bf_isabella', name: 'Isabella', accent: 'British', gender: 'Female', grade: 'C' },
+  { id: 'bf_alice', name: 'Alice', accent: 'British', gender: 'Female', grade: 'D' },
+  { id: 'bf_lily', name: 'Lily', accent: 'British', gender: 'Female', grade: 'D' },
+  { id: 'bm_george', name: 'George', accent: 'British', gender: 'Male', grade: 'C' },
+  { id: 'bm_fable', name: 'Fable', accent: 'British', gender: 'Male', grade: 'C' },
+  { id: 'bm_lewis', name: 'Lewis', accent: 'British', gender: 'Male', grade: 'D+' },
+  { id: 'bm_daniel', name: 'Daniel', accent: 'British', gender: 'Male', grade: 'D' },
+  { id: 'af_heart', name: 'Heart', accent: 'American', gender: 'Female', grade: 'A' },
+  { id: 'af_bella', name: 'Bella', accent: 'American', gender: 'Female', grade: 'A-' },
+  { id: 'af_nicole', name: 'Nicole', accent: 'American', gender: 'Female', grade: 'B-' },
+  { id: 'af_aoede', name: 'Aoede', accent: 'American', gender: 'Female', grade: 'C+' },
+  { id: 'af_kore', name: 'Kore', accent: 'American', gender: 'Female', grade: 'C+' },
+  { id: 'af_sarah', name: 'Sarah', accent: 'American', gender: 'Female', grade: 'C+' },
+  { id: 'am_fenrir', name: 'Fenrir', accent: 'American', gender: 'Male', grade: 'C+' },
+  { id: 'am_michael', name: 'Michael', accent: 'American', gender: 'Male', grade: 'C+' },
+  { id: 'am_puck', name: 'Puck', accent: 'American', gender: 'Male', grade: 'C+' },
+];
+export const DEFAULT_VOICE = 'bf_emma';
+
+export const SpeakRequest = z.object({
+  text: z.string().trim().min(1).max(1000),
+  voice: z.string().refine((v) => VOICE_OPTIONS.some((o) => o.id === v), 'Unknown voice'),
+  speed: z.number().min(0.5).max(1.5).default(1),
+});
+
+export const VoiceStatus = z.object({
+  enabled: z.boolean(),
+  /** idle = not loaded yet; loading = downloading or starting the model. */
+  state: z.enum(['disabled', 'idle', 'loading', 'ready', 'error']),
+  /** 0–100 while the model downloads for the first time. */
+  progress: z.number().nullable(),
+  error: z.string().nullable(),
+});
+export type VoiceStatus = z.infer<typeof VoiceStatus>;
 
 export const CreateConversationRequest = z.object({
   characterId: Id,

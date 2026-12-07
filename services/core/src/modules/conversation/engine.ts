@@ -23,7 +23,12 @@ export interface EngineDeps {
 export class ConversationEngine {
   constructor(private readonly deps: EngineDeps) {}
 
-  async *reply(conversationId: string, userText: string, signal?: AbortSignal): AsyncGenerator<ChatStreamEvent> {
+  async *reply(
+    conversationId: string,
+    userText: string,
+    signal?: AbortSignal,
+    context: { timeZone?: string } = {},
+  ): AsyncGenerator<ChatStreamEvent> {
     const { repos, llm, retriever } = this.deps;
     const conversation = repos.conversations.get(conversationId);
     if (!conversation) throw new ConversationNotFoundError('Conversation not found.');
@@ -63,6 +68,7 @@ export class ConversationEngine {
             profile: repos.settings.getProfile(),
             memories,
             mode: conversation.mode,
+            userTimeZone: context.timeZone,
           }),
           messages: history,
           cacheHistoryThrough: history.length >= 2 ? history.length - 2 : undefined,

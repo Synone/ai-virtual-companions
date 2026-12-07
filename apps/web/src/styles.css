@@ -156,3 +156,26 @@ details summary { cursor: pointer; color: var(--muted); }
 /* Fixes */
 .form > .button, .form > .row { align-self: flex-start; }
 .companion-card { align-items: flex-start; }
+
+/* Voice: mouth follows the audio level instead of the generic talking loop */
+.portrait.voiced .portrait-mouth { animation: none; transform-origin: 100px 134px; transform: scaleY(calc(1 + var(--mouth, 0) * 3)); transition: transform 60ms linear; }
+.portrait.voiced.state-speaking .portrait-halo { box-shadow: inset 0 0 0 2px rgba(167, 139, 250, calc(0.35 + var(--mouth, 0) * 0.6)), inset 0 0 40px rgba(167, 139, 250, 0.18); }
+
+.voice-row { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.5rem; flex-wrap: wrap; }
+.voice-note { font-size: 0.8rem; color: var(--muted); }
+.bubble .replay { margin-left: 0.5rem; background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 0.75rem; padding: 0; }
+.bubble .replay:hover { color: var(--cyan); }
+.progress { height: 4px; background: var(--surface-2); border-radius: 4px; overflow: hidden; width: 100%; }
+.progress > span { display: block; height: 100%; background: linear-gradient(90deg, var(--cyan), var(--violet)); }
+
+/* Character editor */
+.editor-section { border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.1rem; background: var(--surface); }
+.editor-section > h2 { margin: 0 0 0.75rem; font-size: 1rem; color: var(--text); }
+.editor-section .hint { font-size: 0.8rem; color: var(--muted); margin: -0.4rem 0 0.75rem; }
+.chapter { border-top: 1px solid var(--line); padding-top: 0.75rem; margin-top: 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.chapter:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }
+.range-row { display: flex; align-items: center; gap: 0.75rem; }
+.range-row input[type='range'] { flex: 1; }
+.sticky-actions { position: sticky; bottom: 0; background: linear-gradient(180deg, transparent, var(--bg) 30%); padding: 1rem 0; }
+fieldset.editor-section { margin: 0; min-width: 0; }
+.form > .row.sticky-actions { align-self: stretch; background: var(--bg); border-top: 1px solid var(--line); padding: 0.85rem 0; }

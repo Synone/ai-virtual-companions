@@ -5,3 +5,6 @@ export { FakeProvider } from './llm/fake.ts';
 export type { FakeProviderOptions } from './llm/fake.ts';
 export * from './pricing.ts';
 export * from './tts/types.ts';
+export { KokoroProvider } from './tts/kokoro.ts';
+export { FakeTTSProvider } from './tts/fake.ts';
+export type { KokoroEngine, KokoroProviderOptions, KokoroState } from './tts/kokoro.ts';

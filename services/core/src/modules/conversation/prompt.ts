@@ -63,8 +63,42 @@ const MODE_INSTRUCTIONS: Record<ConversationMode, string> = {
     'Mode: IELTS speaking practice is not available yet. Continue as a casual conversation.',
 };
 
-export function renderSessionContext(mode: ConversationMode, now: Date = new Date()): string {
-  return `${MODE_INSTRUCTIONS[mode]}\nCurrent date and time (UTC): ${now.toISOString().slice(0, 16).replace('T', ' ')}.`;
+/** "Monday 7 December, 15:10", or null if the time zone isn't valid. */
+export function formatLocalTime(now: Date, timeZone: string): string | null {
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(now);
+  } catch {
+    return null;
+  }
+}
+
+export function renderSessionContext(
+  mode: ConversationMode,
+  now: Date = new Date(),
+  times: { userTimeZone?: string; characterTimeZone?: string; characterPlace?: string } = {},
+): string {
+  const lines = [MODE_INSTRUCTIONS[mode]];
+  const userTime = times.userTimeZone ? formatLocalTime(now, times.userTimeZone) : null;
+  const ownTime = times.characterTimeZone ? formatLocalTime(now, times.characterTimeZone) : null;
+  if (userTime) {
+    lines.push(`The user's local time: ${userTime}. Greet and refer to the time of day from their point of view.`);
+  } else {
+    lines.push(`Current date and time (UTC): ${now.toISOString().slice(0, 16).replace('T', ' ')}.`);
+  }
+  if (ownTime) {
+    lines.push(
+      `Your own local time${times.characterPlace ? ` in ${times.characterPlace}` : ''}: ${ownTime}. Mention it only when it's natural (for example, if it's late or early for you).`,
+    );
+  }
+  return lines.join('\n');
 }
 
 export function buildSystemBlocks(input: {
@@ -72,11 +106,18 @@ export function buildSystemBlocks(input: {
   profile: UserProfile;
   memories: MemoryItem[];
   mode: ConversationMode;
+  userTimeZone?: string;
   now?: Date;
 }): SystemBlock[] {
   return [
     { text: renderPersona(input.card), cache: true },
     { text: renderUserContext(input.profile, input.memories), cache: true },
-    { text: renderSessionContext(input.mode, input.now) },
+    {
+      text: renderSessionContext(input.mode, input.now, {
+        userTimeZone: input.userTimeZone,
+        characterTimeZone: input.card.timeZone,
+        characterPlace: input.card.location || undefined,
+      }),
+    },
   ];
 }
