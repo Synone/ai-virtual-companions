@@ -74,14 +74,18 @@ export class MemoryWorker {
     }).then(() => undefined);
   }
 
-  /** Reads every conversation with this character from the beginning. Runs even if auto memory is off. */
-  learnFromHistory(characterId: string): Promise<ExtractionResult> {
+  /**
+   * Reads every conversation with this character that memory hasn't read yet, from the
+   * beginning (`again`: re-reads all of them; known facts are skipped). Runs even if
+   * automatic memory is off.
+   */
+  learnFromHistory(characterId: string, options: { again?: boolean } = {}): Promise<ExtractionResult> {
     const conversations = this.options.repos.conversations.listByCharacter(characterId, 500).reverse();
     return this.enqueue(async () => {
       const total: ExtractionResult = { added: [], updated: [], resolved: [], read: 0, dropped: [] };
       for (const c of conversations) {
         const fromStart = this.options.repos.conversations.cursors(c.id).memory === null;
-        const r = await this.extractor.process(c.id, { fromStart });
+        const r = await this.extractor.process(c.id, { fromStart, again: options.again });
         total.added.push(...r.added);
         total.updated.push(...r.updated);
         total.resolved.push(...r.resolved);

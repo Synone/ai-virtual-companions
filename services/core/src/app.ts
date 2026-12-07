@@ -326,7 +326,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.post('/api/characters/:id/learn', async (request, reply) => {
     const { id } = IdParams.parse(request.params);
     if (!repos.characters.get(id)) return notFound(reply, 'Character');
-    memoryWorker.learnFromHistory(id).catch(() => undefined);
+    const { again } = z.object({ again: z.boolean().default(false) }).parse(request.body ?? {});
+    memoryWorker.learnFromHistory(id, { again }).catch(() => undefined);
     return reply.status(202).send(memoryWorker.activity());
   });
 

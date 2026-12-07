@@ -151,10 +151,16 @@ describe('automatic memory', () => {
     expect(memoryPrompts()).toHaveLength(1);
     expect(memoryPrompts()[0]).toContain('Message number 0');
     expect(repos.conversations.get(id)!.summary).toContain('jazz');
+    expect(repos.conversations.cursors(id).summary).toMatch(/^v2:/);
 
     await app.inject({ method: 'POST', url: `/api/characters/${ELENA_ID}/learn` });
     await app.memoryWorker.idle();
     expect(memoryPrompts()).toHaveLength(1); // nothing new to read
+
+    await app.inject({ method: 'POST', url: `/api/characters/${ELENA_ID}/learn`, payload: { again: true } });
+    await app.memoryWorker.idle();
+    expect(memoryPrompts()).toHaveLength(2); // read again from the start
+    expect(memoryPrompts()[1]).toContain('Message number 0');
   });
 
   it('shows where a memory came from', async () => {
@@ -249,3 +255,18 @@ describe('hybrid retrieval', () => {
     expect(last.endsWith('My guitar band has a gig tonight!')).toBe(true);
   });
 });
+
+describe('summary versions', () => {
+  it('rewrites summaries made with older instructions from the start', async () => {
+    const { app, repos, start, say } = setup();
+    const id = await start();
+    await say(id, 'One.');
+    await say(id, 'Two.');
+    const last = repos.conversations.listMessages(id).at(-1)!;
+    repos.conversations.setSummary(id, 'Old style: I said hello.', last.id); // unversioned = version 1
+    await app.memoryWorker.summarizer.summarize(id, { minNew: 2 });
+    expect(repos.conversations.get(id)!.summary).toBe('You talked about jazz and their sister Mai.');
+    expect(repos.conversations.cursors(id).summary).toBe(`v2:${last.id}`);
+  });
+});
+

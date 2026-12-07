@@ -145,3 +145,26 @@ describe('prompt and history', () => {
     ]);
   });
 });
+
+describe('stop reasons', () => {
+  it('reports a refusal with no text as an error instead of an empty reply', async () => {
+    const refusing = {
+      name: 'refusing',
+      isReady: () => true,
+      async *streamChat() {
+        yield {
+          type: 'done' as const,
+          usage: { inputTokens: 10, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+          stopReason: 'refusal',
+        };
+      },
+    };
+    const { app, repos } = testApp(refusing);
+    const id = await startConversation(app);
+    const res = await app.inject({ method: 'POST', url: `/api/conversations/${id}/messages`, payload: { content: 'Hi' } });
+    const events = parseSse(res.body);
+    expect(events.at(-1)).toMatchObject({ type: 'error' });
+    expect(events.at(-1).error).toMatch(/declined/);
+    expect(repos.conversations.listMessages(id).map((m) => m.role)).toEqual(['user']);
+  });
+});

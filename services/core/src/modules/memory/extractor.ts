@@ -64,10 +64,13 @@ type Op = z.infer<typeof Op>;
 export class MemoryExtractor {
   constructor(private readonly deps: ExtractorDeps) {}
 
-  /** Reads everything new in a conversation (in batches). `fromStart` reads its whole history. */
+  /**
+   * Reads everything new in a conversation (in batches). `fromStart` reads the whole
+   * history of a conversation never read before; `again` re-reads one that was.
+   */
   async process(
     conversationId: string,
-    options: { fromStart?: boolean; timeZone?: string; signal?: AbortSignal } = {},
+    options: { fromStart?: boolean; again?: boolean; timeZone?: string; signal?: AbortSignal } = {},
   ): Promise<ExtractionResult> {
     const { repos } = this.deps;
     const total: ExtractionResult = { added: [], updated: [], resolved: [], read: 0, dropped: [] };
@@ -76,7 +79,8 @@ export class MemoryExtractor {
     const character = repos.characters.get(conversation.characterId);
     if (!character) return total;
 
-    let cursor = repos.conversations.cursors(conversationId).memory;
+    let cursor = options.again ? null : repos.conversations.cursors(conversationId).memory;
+    if (options.again) options = { ...options, fromStart: true };
     if (cursor === null && !options.fromStart) {
       const all = repos.conversations.recentMessages(conversationId, FIRST_READ + 1);
       cursor = all.length > FIRST_READ ? all[0]!.id : null;
@@ -155,18 +159,18 @@ export class MemoryExtractor {
     ].join('\n');
 
     const model = this.deps.model();
-    const { text, usage } = await completeChat(
+    const { text, usage, stopReason } = await completeChat(
       llm,
       {
         model,
         system: [{ text: extractionInstructions(character), cache: true }],
         messages: [{ role: 'user', content: prompt }],
-        maxTokens: 900,
-        temperature: 0,
+        maxTokens: 2500,
       },
       options.signal,
     );
     recordUsage(repos, llm, model, usage, 'memory');
+    if (stopReason === 'refusal') throw new MemoryOutputError('The memory model declined to read this part of the conversation.');
 
     const dropped: string[] = [];
     const ops = parseOps(text, dropped);
@@ -275,7 +279,17 @@ function formatWhen(iso: string, timeZone?: string): string {
 
 function extractionInstructions(character: Character): string {
   const name = character.card.name;
-  const story = character.card.backstory.map((c) => `${c.title}: ${c.text}`).join('\n');
+  const card = character.card;
+  const basics = [
+    card.age ? `Age: ${card.age}` : '',
+    card.nationality ? `Nationality: ${card.nationality}` : '',
+    card.location ? `Lives in: ${card.location}` : '',
+    card.occupation ? `Occupation: ${card.occupation}` : '',
+    card.interests.length ? `Interests: ${card.interests.join('; ')}` : '',
+    card.likes.length ? `Likes: ${card.likes.join('; ')}` : '',
+    card.dislikes.length ? `Dislikes: ${card.dislikes.join('; ')}` : '',
+  ].filter(Boolean);
+  const story = [...basics, ...card.backstory.map((c) => `${c.title}: ${c.text}`)].join('\n');
   return `You maintain the long-term memory of ${name}, an AI companion character who chats with the user as a friend. After each exchange, decide what ${name} should remember for future conversations. Most exchanges contain nothing new; then return no operations.
 
 Operations (JSON):
@@ -300,6 +314,6 @@ Rules:
 
 Respond with JSON only, no other text: {"ops":[...]} (an empty list when there is nothing to remember).
 
-${name}'s life story (already known, do not store as "self"):
+${name}'s profile and life story (already known, never store any of it as "self"):
 ${story || '(none written)'}`;
 }

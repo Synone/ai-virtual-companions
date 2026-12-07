@@ -4,6 +4,11 @@ import { recordUsage } from './usage.ts';
 
 /** Messages summarised per model call. */
 const BATCH = 60;
+/**
+ * Bump when the instructions change: summaries made with an older version are
+ * rewritten from the start the next time the conversation is summarised.
+ */
+const SUMMARY_VERSION = 2;
 
 export interface SummarizerDeps {
   repos: Repositories;
@@ -31,8 +36,10 @@ export class SessionSummarizer {
     if (!character) return null;
     const name = character.card.name;
 
-    let summary = conversation.summary;
-    let cursor = repos.conversations.cursors(conversationId).summary;
+    const stored = parseCursor(repos.conversations.cursors(conversationId).summary);
+    const current = stored.version === SUMMARY_VERSION;
+    let summary = current ? conversation.summary : null;
+    let cursor = current ? stored.messageId : null;
     let changed = false;
     for (;;) {
       if (options.signal?.aborted) break;
@@ -42,7 +49,7 @@ export class SessionSummarizer {
       if (batch.length < (options.minNew ?? 4) && !(changed && batch.length > 0)) break;
 
       const model = this.deps.model();
-      const { text, usage } = await completeChat(
+      const { text, usage, stopReason } = await completeChat(
         llm,
         {
           model,
@@ -57,17 +64,17 @@ export class SessionSummarizer {
               ].join('\n'),
             },
           ],
-          maxTokens: 350,
-          temperature: 0,
+          maxTokens: 1200,
         },
         options.signal,
       );
       recordUsage(repos, llm, model, usage, 'memory');
       const next = text.trim();
-      if (!next) break;
+      // A refusal or an empty answer leaves the previous notes in place; the cursor stays, so it is retried later.
+      if (!next || stopReason === 'refusal') break;
       summary = next;
       cursor = batch.at(-1)!.id;
-      repos.conversations.setSummary(conversationId, summary, cursor);
+      repos.conversations.setSummary(conversationId, summary, `v${SUMMARY_VERSION}:${cursor}`);
       changed = true;
       if (batch.length < BATCH) break;
     }
@@ -75,10 +82,19 @@ export class SessionSummarizer {
   }
 }
 
+/** Cursors are stored as "v2:<message id>"; older, unversioned ones count as version 1. */
+function parseCursor(raw: string | null): { version: number; messageId: string | null } {
+  if (!raw) return { version: SUMMARY_VERSION, messageId: null };
+  const match = /^v(\d+):(.+)$/.exec(raw);
+  return match ? { version: Number(match[1]), messageId: match[2]! } : { version: 1, messageId: raw };
+}
+
 function summaryInstructions(name: string): string {
-  return `You keep ${name}'s private notes about her conversations with the user, her friend. Update the summary with the new messages.
+  return `You keep ${name}'s private notes about her conversations with the user, her friend. Update the notes with the new messages.
 
-Write it as ${name}'s own notes in the second person ("You talked about…", "They told you…", "You promised to…"), at most 120 words, plain prose with no lists or headings. Keep what matters for the friendship: topics, news the user shared, how they seemed to feel, plans, questions left open, promises either of you made, and any running joke. Drop small talk. Stay factual: no guesses about the user beyond what they said.
+Point of view: the notes are written to ${name}. Call ${name} "you" and call the user "they" (or by their name if they have said it). Never write "I". Example: "You talked about rainy evenings in London. They said it is warm and sunny where they live, and you told them about your favourite café near Columbia Road. They seemed relaxed and curious."
 
-Reply with the updated summary only.`;
+Keep what matters for the friendship: topics, news they shared, how they seemed to feel, plans, questions left open, promises either of you made, and any running joke. Drop small talk and details of your own descriptions. Stay factual: nothing about them beyond what they said.
+
+At most 100 words of plain prose in complete sentences, no lists or headings. Reply with the updated notes only.`;
 }

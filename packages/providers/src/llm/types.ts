@@ -21,8 +21,17 @@ export interface ChatRequest {
   model: string;
   system: SystemBlock[];
   messages: ChatMessage[];
+  /**
+   * Output limit. On Claude 5.5 models it includes any thinking, so leave room:
+   * a small limit can end the response before any text.
+   */
   maxTokens: number;
-  temperature?: number;
+  /**
+   * How much the model may think before answering (Claude 5.5 "effort").
+   * Defaults to "low": conversation and extraction don't need deliberate reasoning,
+   * and less thinking means faster replies and lower cost.
+   */
+  effort?: 'low' | 'medium' | 'high';
   /**
    * Index into `messages` after which the history is stable and can be cached.
    * Usually the second-to-last message.
@@ -62,12 +71,16 @@ export async function completeChat(
   llm: LLMProvider,
   request: ChatRequest,
   signal?: AbortSignal,
-): Promise<{ text: string; usage: TokenUsage }> {
+): Promise<{ text: string; usage: TokenUsage; stopReason: string | null }> {
   let text = '';
   let usage = emptyUsage();
+  let stopReason: string | null = null;
   for await (const chunk of llm.streamChat(request, signal)) {
     if (chunk.type === 'text') text += chunk.text;
-    else usage = chunk.usage;
+    else {
+      usage = chunk.usage;
+      stopReason = chunk.stopReason;
+    }
   }
-  return { text, usage };
+  return { text, usage, stopReason };
 }

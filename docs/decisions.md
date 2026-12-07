@@ -18,6 +18,10 @@ Short records of choices that shape the code. Newest first.
 
 **Embeddings: BGE small, INT8, local, in plain SQLite.** `Xenova/bge-small-en-v1.5` (384 dimensions, ~34 MB) runs through Transformers.js on the CPU. Vectors are stored as BLOBs next to their statement and compared in JavaScript, which is fast for thousands of memories. sqlite-vec is not needed at this size and is still pre-v1; the `MemorySearchIndex` interface leaves room for it. Vectors are derived data: recomputed when a statement or the model changes, never exported. A reply never waits for the model download: search falls back to keywords until it is ready.
 
+**Claude 5.5 settings: effort "low", roomy output limits, no temperature.** Found in the first live test: Claude 5.5 models reject `temperature`, think adaptively by default, and count thinking against `max_tokens`, so a tight limit can end a response before any text (the memory calls returned nothing at 900 and 500 tokens). Every call now sends `output_config.effort: "low"` (conversation and extraction don't need deliberate reasoning, and it keeps the voice responsive), and limits are 1,200 tokens for replies, 2,500 for extraction and 1,200 for summaries. Elena's prompt still keeps replies short. A `refusal` stop reason is shown to the user instead of an empty reply.
+
+**Summaries carry a version.** The summary cursor is stored as `v2:<message id>`; when the instructions change, older summaries are rewritten from the start. "Learn from past conversations" can also re-read conversations already read (`again`), skipping known facts.
+
 ## 2026-12-07 — Phase 2 decisions
 
 **Kokoro runs in the backend (Node), not the browser.** ONNX Runtime for Node uses native CPU code and is faster than the browser's WebAssembly build, and it keeps one model in memory for every tab. The UI asks `POST /api/voice/speak` for one sentence at a time and gets a WAV back.

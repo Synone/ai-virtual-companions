@@ -6,6 +6,8 @@ export type EmbeddingState = 'idle' | 'loading' | 'ready' | 'error';
 export interface SearchEmbeddingProvider extends EmbeddingProvider {
   /** Identifies the vectors this provider makes, so stored vectors from another model are recomputed. */
   readonly model: string;
+  /** False while the model is still downloading or loading. */
+  isReady(): boolean;
   embedQuery(text: string): Promise<Float32Array>;
 }
 

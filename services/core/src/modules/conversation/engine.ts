@@ -85,7 +85,7 @@ export class ConversationEngine {
           }),
           messages: history,
           cacheHistoryThrough: history.length >= 2 ? history.length - 2 : undefined,
-          maxTokens: this.deps.maxReplyTokens ?? 400,
+          maxTokens: this.deps.maxReplyTokens ?? 1200,
         },
         signal,
       );
@@ -95,6 +95,13 @@ export class ConversationEngine {
           yield { type: 'delta', text: chunk.text };
         } else {
           usage = chunk.usage;
+          if (chunk.stopReason === 'refusal') {
+            failure = text.trim()
+              ? null
+              : "Claude declined to answer that one (its safety check stepped in). Try saying it another way.";
+          } else if (chunk.stopReason === 'max_tokens' && !text.trim()) {
+            failure = 'The reply ran out of space before any text. Try again.';
+          }
         }
       }
     } catch (error) {

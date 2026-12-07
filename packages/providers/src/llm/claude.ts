@@ -60,7 +60,7 @@ export class ClaudeProvider implements LLMProvider {
       {
         model: request.model,
         max_tokens: request.maxTokens,
-        ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+        output_config: { effort: request.effort ?? 'low' },
         system,
         messages,
       },
