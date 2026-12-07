@@ -6,20 +6,37 @@ export interface KokoroEngine {
     text: string,
     options: { voice: string; speed: number },
   ): Promise<{ toWav(): ArrayBuffer; sampling_rate: number }>;
+  dispose?(): Promise<void>;
 }
 
 export type KokoroState = 'idle' | 'loading' | 'ready' | 'error';
+export type KokoroDtype = 'fp32' | 'fp16' | 'q8' | 'q4' | 'q4f16';
+
+export interface KokoroTuning {
+  /** Model precision. q8 is ~90 MB, fp32 ~310 MB; which is faster depends on the CPU. */
+  dtype: KokoroDtype;
+  /** CPU threads for one synthesis. 0 = let ONNX Runtime decide. */
+  threads: number;
+}
 
 export interface KokoroProviderOptions {
   /** Where the model files are cached after the first download. */
   cacheDir: string;
-  /** Model precision. q8 (~90 MB) is the best size/quality trade-off on a CPU. */
-  dtype?: 'fp32' | 'fp16' | 'q8' | 'q4' | 'q4f16';
+  tuning?: Partial<KokoroTuning>;
   /** Injected in tests; defaults to downloading/loading the real model. */
-  loader?: (onProgress: (percent: number) => void) => Promise<KokoroEngine>;
+  loader?: (tuning: KokoroTuning, onProgress: (percent: number) => void) => Promise<KokoroEngine>;
+}
+
+export interface BenchmarkResult extends KokoroTuning {
+  loadMs: number;
+  /** Synthesis time divided by audio length, after a warm-up sentence. Below 1 = faster than real time. */
+  realTimeFactor: number;
+  firstSentenceMs: number;
+  error?: string;
 }
 
 const MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';
+export const DEFAULT_KOKORO_TUNING: KokoroTuning = { dtype: 'q8', threads: 0 };
 
 /**
  * Local text-to-speech with Kokoro-82M (Apache 2.0). Runs on the CPU through
@@ -33,11 +50,18 @@ export class KokoroProvider implements TTSProvider {
   readonly name = 'kokoro';
   private engine: Promise<KokoroEngine> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
+  private tuningValue: KokoroTuning;
   state: KokoroState = 'idle';
   progress: number | null = null;
   error: string | null = null;
 
-  constructor(private readonly options: KokoroProviderOptions) {}
+  constructor(private readonly options: KokoroProviderOptions) {
+    this.tuningValue = { ...DEFAULT_KOKORO_TUNING, ...options.tuning };
+  }
+
+  get tuning(): KokoroTuning {
+    return { ...this.tuningValue };
+  }
 
   isReady(): boolean {
     return this.state === 'ready';
@@ -46,6 +70,22 @@ export class KokoroProvider implements TTSProvider {
   /** Starts loading (and if needed downloading) the model without waiting for it. */
   warmUp(): void {
     void this.load().catch(() => undefined);
+  }
+
+  /** Switches precision or thread count; the model reloads in the background. */
+  async retune(tuning: Partial<KokoroTuning>): Promise<void> {
+    const next = { ...this.tuningValue, ...tuning };
+    if (next.dtype === this.tuningValue.dtype && next.threads === this.tuningValue.threads) return;
+    this.tuningValue = next;
+    const old = this.engine;
+    this.engine = null;
+    this.state = 'idle';
+    this.progress = null;
+    await this.serialize(async () => {
+      const engine = await old?.catch(() => null);
+      await engine?.dispose?.();
+    });
+    this.warmUp();
   }
 
   async *synthesize(text: string, voice: string, signal?: AbortSignal, speed = 1): AsyncIterable<SpeechChunk> {
@@ -58,33 +98,84 @@ export class KokoroProvider implements TTSProvider {
     yield { audio: new Uint8Array(audio.toWav()), format: 'wav', sampleRate: audio.sampling_rate };
   }
 
+  /**
+   * Measures speed for several settings on this computer, one after another,
+   * each with its own temporary copy of the model. Used to pick the fastest.
+   */
+  async benchmark(candidates: KokoroTuning[], voice = 'bf_emma'): Promise<BenchmarkResult[]> {
+    const sentences = [
+      'Hello! Good timing, actually.',
+      "I've just sat down with a flat white and a stack of papers I'm pretending to read, so you've rescued me.",
+      'Tell me something good that happened this week.',
+    ];
+    const results: BenchmarkResult[] = [];
+    for (const tuning of candidates) {
+      results.push(
+        await this.serialize(async () => {
+          const started = Date.now();
+          let engine: KokoroEngine | null = null;
+          try {
+            engine = await this.loader()(tuning, () => undefined);
+            const loadMs = Date.now() - started;
+            let first = Date.now();
+            await engine.generate(sentences[0]!, { voice, speed: 1 }); // warm-up
+            const firstSentenceMs = Date.now() - first;
+            let synth = 0;
+            let audioSec = 0;
+            for (const text of sentences.slice(1)) {
+              first = Date.now();
+              const audio = await engine.generate(text, { voice, speed: 1 });
+              synth += Date.now() - first;
+              audioSec += audioSeconds(audio);
+            }
+            return { ...tuning, loadMs, firstSentenceMs, realTimeFactor: round(synth / 1000 / audioSec) };
+          } catch (error) {
+            return { ...tuning, loadMs: Date.now() - started, firstSentenceMs: 0, realTimeFactor: 0, error: String(error) };
+          } finally {
+            await engine?.dispose?.().catch(() => undefined);
+          }
+        }),
+      );
+    }
+    return results;
+  }
+
+  private loader() {
+    return this.options.loader ?? ((tuning: KokoroTuning, onProgress: (p: number) => void) => this.loadRealModel(tuning, onProgress));
+  }
+
   private load(): Promise<KokoroEngine> {
     if (!this.engine) {
       this.state = 'loading';
       this.error = null;
-      const loader = this.options.loader ?? ((onProgress) => this.loadRealModel(onProgress));
-      this.engine = loader((percent) => {
+      const tuning = this.tuning;
+      const pending = this.loader()(tuning, (percent) => {
         this.progress = Math.round(percent);
       }).then(
         (engine) => {
-          this.state = 'ready';
-          this.progress = 100;
+          if (this.engine === pending) {
+            this.state = 'ready';
+            this.progress = 100;
+          }
           return engine;
         },
         (error: unknown) => {
-          this.state = 'error';
-          this.error = error instanceof Error ? error.message : String(error);
-          this.engine = null; // allow a retry later
+          if (this.engine === pending) {
+            this.state = 'error';
+            this.error = error instanceof Error ? error.message : String(error);
+            this.engine = null; // allow a retry later
+          }
           throw error;
         },
       );
+      this.engine = pending;
     }
     return this.engine;
   }
 
-  private async loadRealModel(onProgress: (percent: number) => void): Promise<KokoroEngine> {
-    const { env } = await import('@huggingface/transformers');
-    env.cacheDir = this.options.cacheDir;
+  private async loadRealModel(tuning: KokoroTuning, onProgress: (percent: number) => void): Promise<KokoroEngine> {
+    const transformers = await import('@huggingface/transformers');
+    transformers.env.cacheDir = this.options.cacheDir;
     const { KokoroTTS } = await import('kokoro-js');
 
     // Track download progress across all model files.
@@ -102,13 +193,24 @@ export class KokoroProvider implements TTSProvider {
       }
     };
 
-    const tts = await KokoroTTS.from_pretrained(MODEL_ID, {
-      dtype: this.options.dtype ?? 'q8',
-      device: 'cpu',
-      progress_callback: progressCallback as never,
-    });
+    const [model, tokenizer] = await Promise.all([
+      transformers.StyleTextToSpeech2Model.from_pretrained(MODEL_ID, {
+        dtype: tuning.dtype,
+        device: 'cpu',
+        progress_callback: progressCallback as never,
+        session_options: {
+          graphOptimizationLevel: 'all',
+          ...(tuning.threads > 0 ? { intraOpNumThreads: tuning.threads, interOpNumThreads: 1 } : {}),
+        },
+      }),
+      transformers.AutoTokenizer.from_pretrained(MODEL_ID, { progress_callback: progressCallback as never }),
+    ]);
+    const tts = new KokoroTTS(model as never, tokenizer);
     return {
       generate: (text, { voice, speed }) => tts.generate(text, { voice: voice as never, speed }),
+      dispose: async () => {
+        await (model as { dispose?: () => Promise<unknown> }).dispose?.();
+      },
     };
   }
 
@@ -118,3 +220,10 @@ export class KokoroProvider implements TTSProvider {
     return run;
   }
 }
+
+function audioSeconds(audio: { toWav(): ArrayBuffer; sampling_rate: number }): number {
+  // RawAudio.toWav() writes mono 32-bit float samples after a 44-byte header.
+  return (audio.toWav().byteLength - 44) / 4 / audio.sampling_rate;
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;

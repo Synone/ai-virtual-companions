@@ -4,9 +4,12 @@
  */
 const ABBREVIATIONS = new Set(['mr', 'mrs', 'ms', 'dr', 'prof', 'st', 'vs', 'etc', 'e.g', 'i.e', 'approx']);
 const MAX_CHUNK = 220;
+/** The first chunk is kept short so the character starts speaking quickly. */
+const FIRST_CHUNK = 70;
 
 export class SentenceSplitter {
   private buffer = '';
+  private emitted = 0;
 
   /** Adds streamed text; returns any sentences that are now complete. */
   push(text: string): string[] {
@@ -19,14 +22,16 @@ export class SentenceSplitter {
       this.buffer = this.buffer.slice(end);
       if (sentence) out.push(sentence);
     }
-    // Very long sentences: break at a comma so speech starts sooner.
-    if (this.buffer.length > MAX_CHUNK) {
-      const comma = this.buffer.lastIndexOf(', ', MAX_CHUNK);
-      if (comma > 40) {
+    // Long sentences: break at a comma so speech starts (or continues) sooner.
+    const limit = this.emitted + out.length === 0 ? FIRST_CHUNK : MAX_CHUNK;
+    if (this.buffer.length > limit) {
+      const comma = this.buffer.lastIndexOf(', ', limit);
+      if (comma > 20) {
         out.push(this.buffer.slice(0, comma + 1).trim());
         this.buffer = this.buffer.slice(comma + 1);
       }
     }
+    this.emitted += out.length;
     return out;
   }
 

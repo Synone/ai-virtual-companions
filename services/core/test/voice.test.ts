@@ -11,7 +11,7 @@ import { memoryDb, tempDir, testApp } from './helpers.ts';
 function fakeKokoro(onGenerate?: (text: string, voice: string) => void) {
   return new KokoroProvider({
     cacheDir: '/unused',
-    loader: async (onProgress) => {
+    loader: async (_tuning, onProgress) => {
       onProgress(100);
       return {
         generate: async (text, { voice }) => {

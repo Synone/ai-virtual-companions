@@ -5,6 +5,13 @@ export { FakeProvider } from './llm/fake.ts';
 export type { FakeProviderOptions } from './llm/fake.ts';
 export * from './pricing.ts';
 export * from './tts/types.ts';
-export { KokoroProvider } from './tts/kokoro.ts';
+export { KokoroProvider, DEFAULT_KOKORO_TUNING } from './tts/kokoro.ts';
 export { FakeTTSProvider } from './tts/fake.ts';
-export type { KokoroEngine, KokoroProviderOptions, KokoroState } from './tts/kokoro.ts';
+export type {
+  BenchmarkResult,
+  KokoroDtype,
+  KokoroEngine,
+  KokoroProviderOptions,
+  KokoroState,
+  KokoroTuning,
+} from './tts/kokoro.ts';

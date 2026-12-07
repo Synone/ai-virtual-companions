@@ -171,6 +171,18 @@ export const SpeakRequest = z.object({
   speed: z.number().min(0.5).max(1.5).default(1),
 });
 
+export const VoiceBenchmarkRequest = z.object({
+  candidates: z
+    .array(
+      z.object({
+        dtype: z.enum(['fp32', 'fp16', 'q8', 'q4', 'q4f16']),
+        threads: z.number().int().min(0).max(32),
+      }),
+    )
+    .min(1)
+    .max(8),
+});
+
 export const VoiceStatus = z.object({
   enabled: z.boolean(),
   /** idle = not loaded yet; loading = downloading or starting the model. */
@@ -267,6 +279,10 @@ export const AppSettings = z.object({
   monthlyCapUsd: z.number().min(0).default(5),
   /** Max number of recent messages sent verbatim with each turn. */
   recentMessageWindow: z.number().int().min(4).max(60).default(20),
+  /** Voice model precision; which is fastest depends on the CPU (see /api/voice/benchmark). */
+  voiceDtype: z.enum(['fp32', 'fp16', 'q8', 'q4', 'q4f16']).default('q8'),
+  /** CPU threads for the voice model. 0 = automatic. */
+  voiceThreads: z.number().int().min(0).max(32).default(0),
 });
 export type AppSettings = z.infer<typeof AppSettings>;
 

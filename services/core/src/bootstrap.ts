@@ -56,7 +56,11 @@ export function bootstrap(config: CoreConfig): Runtime {
     tts = new FakeTTSProvider();
     notes.push('Voice: test tones (TTS_PROVIDER=fake)');
   } else if (config.ttsEnabled) {
-    const kokoro = new KokoroProvider({ cacheDir: config.modelsDir });
+    const { voiceDtype, voiceThreads } = repos.settings.getSettings();
+    const kokoro = new KokoroProvider({
+      cacheDir: config.modelsDir,
+      tuning: { dtype: voiceDtype, threads: voiceThreads },
+    });
     kokoro.warmUp(); // load now (first run downloads ~90 MB) so the first reply can speak
     tts = kokoro;
     notes.push('Voice: loading Kokoro (the first start downloads the model, about 90 MB)');

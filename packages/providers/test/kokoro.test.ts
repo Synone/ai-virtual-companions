@@ -12,7 +12,7 @@ describe('KokoroProvider', () => {
     let loads = 0;
     const tts = new KokoroProvider({
       cacheDir: '/x',
-      loader: async (onProgress) => {
+      loader: async (_tuning, onProgress) => {
         loads++;
         onProgress(42.4);
         return { generate: async (t) => ({ toWav: () => new TextEncoder().encode(t).buffer, sampling_rate: 24000 }) };
@@ -63,6 +63,36 @@ describe('KokoroProvider', () => {
     controller.abort();
     expect(await collect(tts.synthesize('never', 'v', controller.signal))).toEqual([]);
     expect(generated).toEqual([]);
+  });
+
+  it('reloads with new tuning and benchmarks candidates', async () => {
+    const loadedWith: string[] = [];
+    let disposed = 0;
+    const tts = new KokoroProvider({
+      cacheDir: '/x',
+      tuning: { dtype: 'q8', threads: 0 },
+      loader: async (tuning) => {
+        loadedWith.push(`${tuning.dtype}/${tuning.threads}`);
+        return {
+          // 1 s of 24 kHz float audio per call
+          generate: async () => ({ toWav: () => new ArrayBuffer(44 + 24000 * 4), sampling_rate: 24000 }),
+          dispose: async () => {
+            disposed++;
+          },
+        };
+      },
+    });
+    await collect(tts.synthesize('a', 'v'));
+    await tts.retune({ dtype: 'fp32', threads: 4 });
+    await collect(tts.synthesize('b', 'v'));
+    expect(loadedWith).toEqual(['q8/0', 'fp32/4']);
+    expect(disposed).toBe(1);
+    expect(tts.tuning).toEqual({ dtype: 'fp32', threads: 4 });
+
+    const results = await tts.benchmark([{ dtype: 'q8', threads: 2 }]);
+    expect(results[0]).toMatchObject({ dtype: 'q8', threads: 2 });
+    expect(results[0]!.realTimeFactor).toBeGreaterThanOrEqual(0);
+    expect(disposed).toBe(2); // the benchmark's temporary model is released
   });
 
   it('records a load failure and allows a retry', async () => {

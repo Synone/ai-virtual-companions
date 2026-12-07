@@ -9,12 +9,13 @@ import {
   SendMessageRequest,
   SpeakRequest,
   UpdateMemoryRequest,
+  VoiceBenchmarkRequest,
   UserProfile,
   type ChatStreamEvent,
   type SystemStatus,
   type UsageSummary,
 } from '@avc/contracts';
-import type { LLMProvider, TTSProvider } from '@avc/providers';
+import { KokoroProvider, type LLMProvider, type TTSProvider } from '@avc/providers';
 import { cleanForSpeech, voiceStatus } from './modules/voice/index.ts';
 import type { Db } from './db/connection.ts';
 import { getSchemaVersion } from './db/migrations.ts';
@@ -180,6 +181,18 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.get('/api/voice/status', async () => voiceStatus(deps.tts ?? null));
 
+  /**
+   * Measures voice speed for several precision/thread settings on this computer.
+   * Takes a while (each candidate loads its own copy of the model).
+   */
+  app.post('/api/voice/benchmark', async (request, reply) => {
+    if (!(deps.tts instanceof KokoroProvider)) {
+      return reply.status(409).send({ error: 'Benchmarking needs the Kokoro voice engine.' });
+    }
+    const { candidates } = VoiceBenchmarkRequest.parse(request.body);
+    return { current: deps.tts.tuning, results: await deps.tts.benchmark(candidates) };
+  });
+
   /** Speaks one sentence (or a short passage) and returns it as a WAV file. */
   app.post('/api/voice/speak', async (request, reply) => {
     const tts = deps.tts;
@@ -262,7 +275,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.put('/api/profile', async (request) => repos.settings.setProfile(UserProfile.parse(request.body)));
 
   app.get('/api/settings', async () => repos.settings.getSettings());
-  app.put('/api/settings', async (request) => repos.settings.setSettings(AppSettings.parse(request.body)));
+  app.put('/api/settings', async (request) => {
+    const saved = repos.settings.setSettings(AppSettings.parse(request.body));
+    // Voice tuning applies immediately: the model reloads in the background.
+    if (deps.tts instanceof KokoroProvider) {
+      void deps.tts.retune({ dtype: saved.voiceDtype, threads: saved.voiceThreads });
+    }
+    return saved;
+  });
 
   app.get('/api/usage', async (): Promise<UsageSummary> => {
     const month = currentMonth();
