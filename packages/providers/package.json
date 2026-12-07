@@ -1,0 +1,19 @@
+{
+  "name": "@avc/providers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Adapters for external and local AI services. Only this package imports vendor SDKs.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}

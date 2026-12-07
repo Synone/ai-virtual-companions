@@ -1,0 +1,27 @@
+{
+  "name": "ai-virtual-companions",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first AI companions for practising spoken English.",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "services/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "concurrently -n core,web -c cyan,magenta \"npm run dev -w services/core\" \"npm run dev -w apps/web\"",
+    "start": "npm run build -w apps/web && npm run start -w services/core",
+    "test": "npm run test -w services/core -w packages/providers",
+    "typecheck": "tsc -p packages/contracts && tsc -p packages/providers && tsc -p services/core && tsc -p apps/web",
+    "backup": "npm run backup -w services/core",
+    "restore": "npm run restore -w services/core --"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.3"
+  }
+}

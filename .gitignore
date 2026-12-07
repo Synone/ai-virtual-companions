@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+*.log
+
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+
+# Local user data: characters, conversations, memories, backups
+data/
+services/core/data/
