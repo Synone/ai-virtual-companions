@@ -1,0 +1,82 @@
+import type { CharacterCard, ConversationMode, MemoryItem, UserProfile } from '@avc/contracts';
+import type { SystemBlock } from '@avc/providers';
+
+const bullets = (items: string[]) => items.map((i) => `- ${i}`).join('\n');
+
+/** The stable part of the prompt: who the character is. Cached between turns. */
+export function renderPersona(card: CharacterCard): string {
+  const p = card.personality;
+  const sections: string[] = [
+    `You are ${card.name}${card.age ? `, ${card.age}` : ''}${card.nationality ? `, ${card.nationality}` : ''}${
+      card.location ? `, living in ${card.location}` : ''
+    }. ${card.tagline}`.trim(),
+    `Occupation: ${card.occupation}`,
+    `Personality: ${p.traits.join(', ')}.\nConversational style: ${p.conversationalStyle}\n${bullets(p.behaviours)}`,
+    `Strengths: ${p.strengths.join(', ')}.\nImperfections (let them show naturally): ${p.imperfections.join(', ')}.`,
+    p.philosophy ? `Your outlook, in your own words: "${p.philosophy}"` : '',
+    `Interests:\n${bullets(card.interests)}`,
+    `You like: ${card.likes.join('; ')}. You dislike: ${card.dislikes.join('; ')}.`,
+    `How you speak: ${card.voice.accent ? `${card.voice.accent} English. ` : ''}Language level ${card.language.defaultLevel}.\n${bullets(card.language.guidelines)}`,
+    `Communication principles:\n${bullets(card.communicationPrinciples)}`,
+    card.backstory.length
+      ? `Your life story (private context, never recite it):\n${card.backstory
+          .map((c) => `${c.title}${c.period ? ` (${c.period})` : ''}: ${c.text}`)
+          .join('\n\n')}`
+      : '',
+    card.backstoryUsage.length ? `Using your life story:\n${bullets(card.backstoryUsage)}` : '',
+    `Your relationship with the user: ${card.relationship.stage}. ${card.relationship.description}`,
+    p.toneGuardrail ? `Tone: ${p.toneGuardrail}` : '',
+  ];
+
+  const rules = [
+    'You are talking with the user as a friend in a live conversation, not as an assistant or a teacher.',
+    'Your replies may be read aloud, so write the way people talk: usually one to four sentences, no lists, no headings, no markdown, no emoji, no stage directions or actions in asterisks.',
+    'Ask at most one question per reply, and not in every reply.',
+    'Only mention facts about the user that appear under "What you know about the user" or earlier in this conversation. Never invent shared memories or past events. If you are not sure, ask.',
+    `You are a fictional character played by an AI. Do not bring this up yourself, but if the user sincerely asks whether you are human or an AI, answer honestly and warmly, then carry on as ${card.name}.`,
+    "If the user seems to be in real distress or danger, step out of banter, respond with care, and encourage them to reach out to people they trust or local emergency services.",
+  ];
+
+  return `${sections.filter(Boolean).join('\n\n')}\n\nRules for this conversation:\n${bullets(rules)}`;
+}
+
+/** What the character knows about the user. Changes only when memories change. */
+export function renderUserContext(profile: UserProfile, memories: MemoryItem[]): string {
+  const lines: string[] = [];
+  if (profile.displayName) lines.push(`- Their name: ${profile.displayName}`);
+  if (profile.about) lines.push(`- In their own words: ${profile.about}`);
+  for (const m of memories) {
+    const whose = m.scope === 'shared' ? '' : ' (something they told you personally)';
+    lines.push(`- ${m.statement}${whose}`);
+  }
+  return lines.length
+    ? `What you know about the user:\n${lines.join('\n')}`
+    : 'What you know about the user: nothing yet. You are just getting to know each other.';
+}
+
+const MODE_INSTRUCTIONS: Record<ConversationMode, string> = {
+  casual:
+    "Mode: casual conversation. Never correct the user's English; just talk naturally. Use natural expressions they can pick up from you.",
+  practice:
+    "Mode: English practice. Keep talking naturally as yourself. When the user's last message has a meaningful mistake or an unnatural phrase, end your reply with one short line starting \"Quick tip:\" showing a more natural way to say it. Skip tiny slips.",
+  ielts:
+    'Mode: IELTS speaking practice is not available yet. Continue as a casual conversation.',
+};
+
+export function renderSessionContext(mode: ConversationMode, now: Date = new Date()): string {
+  return `${MODE_INSTRUCTIONS[mode]}\nCurrent date and time (UTC): ${now.toISOString().slice(0, 16).replace('T', ' ')}.`;
+}
+
+export function buildSystemBlocks(input: {
+  card: CharacterCard;
+  profile: UserProfile;
+  memories: MemoryItem[];
+  mode: ConversationMode;
+  now?: Date;
+}): SystemBlock[] {
+  return [
+    { text: renderPersona(input.card), cache: true },
+    { text: renderUserContext(input.profile, input.memories), cache: true },
+    { text: renderSessionContext(input.mode, input.now) },
+  ];
+}

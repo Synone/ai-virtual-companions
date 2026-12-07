@@ -1,0 +1,29 @@
+{
+  "name": "@avc/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Core backend: characters, conversations, memory, storage. Runs locally on 127.0.0.1.",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "test": "vitest run",
+    "backup": "tsx src/scripts/backup.ts",
+    "restore": "tsx src/scripts/restore.ts"
+  },
+  "dependencies": {
+    "@avc/contracts": "0.1.0",
+    "@avc/providers": "0.1.0",
+    "@fastify/static": "^11.0.0",
+    "better-sqlite3": "^13.2.0",
+    "dotenv": "^18.0.10",
+    "fastify": "^5.12.8",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22.18.0",
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2"
+  }
+}
