@@ -3,7 +3,8 @@
  * complete, so the character can start talking before the reply is finished.
  */
 const ABBREVIATIONS = new Set(['mr', 'mrs', 'ms', 'dr', 'prof', 'st', 'vs', 'etc', 'e.g', 'i.e', 'approx']);
-const MAX_CHUNK = 220;
+/** Long sentences are split at a comma or dash so each spoken chunk stays short and the next is ready in time. */
+const MAX_CHUNK = 110;
 /** The first chunk is kept short so the character starts speaking quickly. */
 const FIRST_CHUNK = 70;
 
@@ -24,12 +25,11 @@ export class SentenceSplitter {
     }
     // Long sentences: break at a comma so speech starts (or continues) sooner.
     const limit = this.emitted + out.length === 0 ? FIRST_CHUNK : MAX_CHUNK;
-    if (this.buffer.length > limit) {
-      const comma = this.buffer.lastIndexOf(', ', limit);
-      if (comma > 20) {
-        out.push(this.buffer.slice(0, comma + 1).trim());
-        this.buffer = this.buffer.slice(comma + 1);
-      }
+    while (this.buffer.length > limit) {
+      const cut = Math.max(this.buffer.lastIndexOf(', ', limit), this.buffer.lastIndexOf(' — ', limit), this.buffer.lastIndexOf('; ', limit));
+      if (cut <= 20) break;
+      out.push(this.buffer.slice(0, cut + 1).trim());
+      this.buffer = this.buffer.slice(cut + 1);
     }
     this.emitted += out.length;
     return out;

@@ -8,7 +8,9 @@ Short records of choices that shape the code. Newest first.
 
 **Speak sentence by sentence while the reply streams.** The UI splits the streamed text into sentences and requests each as soon as it's complete, so Elena starts talking about one sentence after the text starts. The backend synthesises one sentence at a time (no CPU contention); the UI plays them strictly in order and prefetches the next.
 
-**q8 model (~90 MB).** The 8-bit model is a good size/quality trade-off on a laptop CPU. It downloads once from Hugging Face into `data/models` and loads at startup.
+**fp32 model, not q8.** Measured on the target laptop (Core Ultra 7 165U, `POST /api/voice/benchmark`): q8 needed 1.46–1.73 s per second of speech whatever the thread count, while fp32 needed 0.63–0.67 s with 6+ threads and started the first sentence in 1.2–2 s instead of ~4 s. Quantised convolutions are slow on this CPU. fp32 is ~310 MB instead of ~90 MB, downloaded once. The laptop uses fp32 with 8 threads (Settings: `voiceDtype`, `voiceThreads`).
+
+**Short spoken chunks.** Long sentences are split at commas into chunks of at most ~110 characters, so the next chunk is always synthesised before the current one finishes playing. A real reply showed a 3.3 s gap before a 10 s sentence without this.
 
 **Mouth driven by audio loudness.** The 2D portrait's mouth follows the measured loudness of the playing audio. Real visemes come with the 3D model in Phase 6.
 

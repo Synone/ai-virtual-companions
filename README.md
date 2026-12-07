@@ -38,7 +38,7 @@ To run the optimised build instead (one server, no hot reload): `npm start`, the
 
 Companions speak with **Kokoro**, a small open voice model that runs on your computer's CPU: free, and nothing leaves your laptop.
 
-- The first time the app starts, it downloads the model (about 90 MB) into `data/models`. The chat screen shows the progress; after that it starts in a few seconds.
+- The first time the app starts, it downloads the model (about 310 MB) into `data/models`. The chat screen shows the progress; after that it starts in a few seconds.
 - Turn voice on or off with the **Voice on/off** button on the chat screen. **Stop** silences her immediately; typing a new message also cuts her off.
 - Pick a different voice or speed in **Companions → Edit → Voice and language**, with a **Preview** button.
 - To turn voice off entirely, set `TTS_ENABLED=false` in `.env`. `TTS_PROVIDER=fake` plays test tones instead (useful for development).

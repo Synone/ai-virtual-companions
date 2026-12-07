@@ -13,7 +13,7 @@ export type KokoroState = 'idle' | 'loading' | 'ready' | 'error';
 export type KokoroDtype = 'fp32' | 'fp16' | 'q8' | 'q4' | 'q4f16';
 
 export interface KokoroTuning {
-  /** Model precision. q8 is ~90 MB, fp32 ~310 MB; which is faster depends on the CPU. */
+  /** Model precision. fp32 (~310 MB) was 2.3x faster than q8 (~90 MB) on a Core Ultra 7 165U. */
   dtype: KokoroDtype;
   /** CPU threads for one synthesis. 0 = let ONNX Runtime decide. */
   threads: number;
@@ -36,7 +36,7 @@ export interface BenchmarkResult extends KokoroTuning {
 }
 
 const MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';
-export const DEFAULT_KOKORO_TUNING: KokoroTuning = { dtype: 'q8', threads: 0 };
+export const DEFAULT_KOKORO_TUNING: KokoroTuning = { dtype: 'fp32', threads: 0 };
 
 /**
  * Local text-to-speech with Kokoro-82M (Apache 2.0). Runs on the CPU through

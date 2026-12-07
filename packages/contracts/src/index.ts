@@ -280,7 +280,7 @@ export const AppSettings = z.object({
   /** Max number of recent messages sent verbatim with each turn. */
   recentMessageWindow: z.number().int().min(4).max(60).default(20),
   /** Voice model precision; which is fastest depends on the CPU (see /api/voice/benchmark). */
-  voiceDtype: z.enum(['fp32', 'fp16', 'q8', 'q4', 'q4f16']).default('q8'),
+  voiceDtype: z.enum(['fp32', 'fp16', 'q8', 'q4', 'q4f16']).default('fp32'),
   /** CPU threads for the voice model. 0 = automatic. */
   voiceThreads: z.number().int().min(0).max(32).default(0),
 });
