@@ -18,6 +18,11 @@ export interface CoreConfig {
   port: number;
   host: string;
   webDistDir: string;
+  /** Local text-to-speech (Kokoro). On by default; set TTS_ENABLED=false to turn off. */
+  ttsEnabled: boolean;
+  /** "kokoro" (default) or "fake" (test tones, for offline UI testing). */
+  ttsProvider: 'kokoro' | 'fake';
+  modelsDir: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
@@ -44,5 +49,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     // Local only: never listen on the network interface.
     host: '127.0.0.1',
     webDistDir: path.join(REPO_ROOT, 'apps/web/dist'),
+    ttsEnabled: !/^(false|0|off|no)$/i.test(env.TTS_ENABLED?.trim() ?? ''),
+    ttsProvider: env.TTS_PROVIDER?.trim().toLowerCase() === 'fake' ? 'fake' : 'kokoro',
+    modelsDir: path.join(dataDir, 'models'),
   };
 }

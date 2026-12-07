@@ -12,6 +12,9 @@ import type {
   SystemStatus,
   UsageSummary,
   UserProfile,
+  VoiceEngine,
+  VoiceList,
+  VoiceStatus,
 } from '@avc/contracts';
 
 export class ApiError extends Error {
@@ -78,6 +81,10 @@ export const api = {
   backups: () => request<Array<{ name: string; sizeBytes: number; createdAt: string }>>('GET', '/api/data/backups'),
   createBackup: () => request<{ name: string }>('POST', '/api/data/backups'),
   importData: (bundle: unknown) => request<{ imported: Record<string, number> }>('POST', '/api/data/import', bundle),
+  voiceStatus: (engine: VoiceEngine = 'kokoro') => request<VoiceStatus>('GET', `/api/voice/status?engine=${engine}`),
+  /** Starts loading an engine in the background (Pocket TTS downloads on first use). */
+  voiceWarmup: (engine: VoiceEngine) => request<VoiceStatus>('POST', '/api/voice/warmup', { engine }),
+  voices: () => request<VoiceList[]>('GET', '/api/voice/voices'),
   exportUrl: '/api/data/export',
 };
 
@@ -91,10 +98,11 @@ export async function streamMessage(
   onEvent: (event: ChatStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const res = await fetch(`/api/conversations/${conversationId}/messages`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, timeZone }),
     signal,
   });
   if (!res.ok || !res.body) {

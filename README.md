@@ -4,7 +4,7 @@ A local-first app for practising spoken English with AI companions who feel like
 
 The first companion is **Elena**, a 28-year-old technology researcher from Bristol who lives in London.
 
-> **Status: Phase 1 (foundation).** Text conversation with Elena, persistent conversations, a memory inspector, a shared profile, history search, cost tracking, backups, and export/import all work. Voice, automatic memory, English coaching and 3D come in later phases (see [Roadmap](#roadmap)).
+> **Status: Phase 2.** Chat with Elena by text and hear her answer in her own voice (local, free). Persistent conversations, a memory inspector, a shared profile, history search, cost tracking, backups and export/import all work. Speech recognition, automatic memory, English coaching and 3D come in later phases (see [Roadmap](#roadmap)).
 
 ## Quick start (Windows 11)
 
@@ -33,6 +33,18 @@ The first companion is **Elena**, a 28-year-old technology researcher from Brist
 To run the optimised build instead (one server, no hot reload): `npm start`, then open <http://127.0.0.1:4310>.
 
 > Never commit `.env` or paste your API key into chats, issues or pull requests. `.env` is already ignored by git.
+
+## Elena's voice
+
+Companions speak with a small open voice model that runs on your computer's CPU: free, and nothing leaves your laptop. There are two:
+
+- **Kokoro** (default): fast and clear, with British and American voices.
+- **Pocket TTS** by Kyutai: more natural intonation. It downloads (about 125 MB) the first time a companion uses one of its voices. Its voices are listed under "Pocket TTS" in the voice menu. Voices and model © Kyutai, CC-BY-4.0.
+
+- The first time the app starts, it downloads the model (about 310 MB) into `data/models`. The chat screen shows the progress; after that it starts in a few seconds.
+- Turn voice on or off with the **Voice on/off** button on the chat screen. **Stop** silences her immediately; typing a new message also cuts her off.
+- Pick a different voice or speed in **Companions → Edit → Voice and language**, with a **Preview** button (Pocket TTS ignores the speed).
+- To turn voice off entirely, set `TTS_ENABLED=false` in `.env`. `TTS_PROVIDER=fake` plays test tones instead (useful for development).
 
 ## Costs
 
@@ -87,9 +99,9 @@ Architecture and decisions: [`docs/architecture.md`](docs/architecture.md), [`do
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Foundation: storage, migrations, backup/export, Claude provider, app shell | **This release** |
-| 2 | Elena's voice (local Kokoro TTS), richer character editor, conversation polish | Next |
-| 3 | Automatic memory: extraction from conversations, hybrid retrieval, relationship state | |
+| 1 | Foundation: storage, migrations, backup/export, Claude provider, app shell | Done |
+| 2 | Elena's voice (local Kokoro TTS), full character editor, local-time awareness | **This release** |
+| 3 | Automatic memory: extraction from conversations, hybrid retrieval, relationship state | Next |
 | 4 | Local speech recognition (Moonshine / Whisper on the Intel NPU), interruption | |
 | 5 | English Practice Mode and IELTS speaking practice | |
 | 6 | 3D Elena (free-tool GLB model, lip sync, expressions) | |

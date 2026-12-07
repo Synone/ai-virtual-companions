@@ -1,3 +1,4 @@
+import type React from 'react';
 /**
  * The 2D character renderer used until the 3D model arrives (Phase 6).
  * It reacts to the same states the 3D renderer will: idle, listening,
@@ -11,11 +12,19 @@ interface PortraitProps {
   image?: string;
   state?: PortraitState;
   size?: 'small' | 'large';
+  /** Voice loudness 0..1 while speaking aloud; drives the mouth. Undefined = text only. */
+  level?: number;
 }
 
-export function Portrait({ name, image, state = 'idle', size = 'large' }: PortraitProps) {
+export function Portrait({ name, image, state = 'idle', size = 'large', level }: PortraitProps) {
+  const voiced = level !== undefined;
   return (
-    <div className={`portrait portrait-${size} state-${state}`} aria-label={`${name}, ${state}`} role="img">
+    <div
+      className={`portrait portrait-${size} state-${state} ${voiced ? 'voiced' : ''}`}
+      style={voiced ? ({ '--mouth': level.toFixed(3) } as React.CSSProperties) : undefined}
+      aria-label={`${name}, ${state}`}
+      role="img"
+    >
       <div className="portrait-halo" aria-hidden />
       {image ? (
         <img src={image} alt="" />

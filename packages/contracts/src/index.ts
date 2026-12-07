@@ -54,9 +54,13 @@ export const CharacterCard = z.object({
   voice: z.object({
     description: z.string().default(''),
     accent: z.string().default(''),
-    /** Voice id for the local TTS engine (Kokoro), e.g. "bf_emma". Used from Phase 2. */
+    /** Local voice id: a Kokoro voice such as "bf_emma" (see VOICE_OPTIONS) or a Pocket TTS voice such as "pocket:alba". */
     ttsVoice: z.string().default(''),
+    /** Speaking speed, 1 = normal. */
+    speed: z.number().min(0.5).max(1.5).default(1),
   }),
+  /** IANA time zone where the character lives, e.g. "Europe/London". */
+  timeZone: z.string().optional(),
   language: z.object({
     defaultLevel: z.string().default('B2-C1'),
     guidelines: z.array(z.string()).default([]),
@@ -122,7 +126,97 @@ export type Message = z.infer<typeof Message>;
 
 export const SendMessageRequest = z.object({
   content: z.string().trim().min(1).max(8000),
+  /** The user's IANA time zone from the browser, so the character knows their local time. */
+  timeZone: z.string().max(64).optional(),
 });
+
+// ---------------------------------------------------------------------------
+// Voice (local text-to-speech)
+// ---------------------------------------------------------------------------
+
+export interface VoiceOption {
+  id: string;
+  name: string;
+  accent: 'British' | 'American';
+  gender: 'Female' | 'Male';
+  /** Quality grade published with the Kokoro model (A best). */
+  grade: string;
+}
+
+/** Kokoro-82M v1.0 English voices, best-rated first within each group. */
+export const VOICE_OPTIONS: VoiceOption[] = [
+  { id: 'bf_emma', name: 'Emma', accent: 'British', gender: 'Female', grade: 'B-' },
+  { id: 'bf_isabella', name: 'Isabella', accent: 'British', gender: 'Female', grade: 'C' },
+  { id: 'bf_alice', name: 'Alice', accent: 'British', gender: 'Female', grade: 'D' },
+  { id: 'bf_lily', name: 'Lily', accent: 'British', gender: 'Female', grade: 'D' },
+  { id: 'bm_george', name: 'George', accent: 'British', gender: 'Male', grade: 'C' },
+  { id: 'bm_fable', name: 'Fable', accent: 'British', gender: 'Male', grade: 'C' },
+  { id: 'bm_lewis', name: 'Lewis', accent: 'British', gender: 'Male', grade: 'D+' },
+  { id: 'bm_daniel', name: 'Daniel', accent: 'British', gender: 'Male', grade: 'D' },
+  { id: 'af_heart', name: 'Heart', accent: 'American', gender: 'Female', grade: 'A' },
+  { id: 'af_bella', name: 'Bella', accent: 'American', gender: 'Female', grade: 'A-' },
+  { id: 'af_nicole', name: 'Nicole', accent: 'American', gender: 'Female', grade: 'B-' },
+  { id: 'af_aoede', name: 'Aoede', accent: 'American', gender: 'Female', grade: 'C+' },
+  { id: 'af_kore', name: 'Kore', accent: 'American', gender: 'Female', grade: 'C+' },
+  { id: 'af_sarah', name: 'Sarah', accent: 'American', gender: 'Female', grade: 'C+' },
+  { id: 'am_fenrir', name: 'Fenrir', accent: 'American', gender: 'Male', grade: 'C+' },
+  { id: 'am_michael', name: 'Michael', accent: 'American', gender: 'Male', grade: 'C+' },
+  { id: 'am_puck', name: 'Puck', accent: 'American', gender: 'Male', grade: 'C+' },
+];
+export const DEFAULT_VOICE = 'bf_emma';
+
+/** Local voice engines. Kokoro is fast and clear; Pocket TTS (Kyutai) has more natural intonation. */
+export const VoiceEngine = z.enum(['kokoro', 'pocket']);
+export type VoiceEngine = z.infer<typeof VoiceEngine>;
+
+/** Pocket TTS voice ids carry this prefix ("pocket:alba"); bare ids are Kokoro voices. */
+export const POCKET_VOICE_PREFIX = 'pocket:';
+
+export function voiceEngineOf(voiceId: string): VoiceEngine {
+  return voiceId.startsWith(POCKET_VOICE_PREFIX) ? 'pocket' : 'kokoro';
+}
+
+export function isKnownVoiceId(voiceId: string): boolean {
+  return voiceEngineOf(voiceId) === 'pocket'
+    ? /^[a-z0-9_-]{1,64}$/i.test(voiceId.slice(POCKET_VOICE_PREFIX.length))
+    : VOICE_OPTIONS.some((o) => o.id === voiceId);
+}
+
+export const SpeakRequest = z.object({
+  text: z.string().trim().min(1).max(1000),
+  voice: z.string().refine(isKnownVoiceId, 'Unknown voice'),
+  speed: z.number().min(0.5).max(1.5).default(1),
+});
+
+/** Voices one engine offers, for the character editor. */
+export const VoiceList = z.object({
+  engine: VoiceEngine,
+  voices: z.array(z.object({ id: z.string(), name: z.string(), accent: z.string().optional(), gender: z.string().optional(), grade: z.string().optional() })),
+});
+export type VoiceList = z.infer<typeof VoiceList>;
+
+export const VoiceBenchmarkRequest = z.object({
+  engine: VoiceEngine.default('kokoro'),
+  candidates: z
+    .array(
+      z.object({
+        dtype: z.enum(['fp32', 'fp16', 'q8', 'q4', 'q4f16']),
+        threads: z.number().int().min(0).max(32),
+      }),
+    )
+    .min(1)
+    .max(8),
+});
+
+export const VoiceStatus = z.object({
+  enabled: z.boolean(),
+  /** idle = not loaded yet; loading = downloading or starting the model. */
+  state: z.enum(['disabled', 'idle', 'loading', 'ready', 'error']),
+  /** 0–100 while the model downloads for the first time. */
+  progress: z.number().nullable(),
+  error: z.string().nullable(),
+});
+export type VoiceStatus = z.infer<typeof VoiceStatus>;
 
 export const CreateConversationRequest = z.object({
   characterId: Id,
@@ -210,6 +304,14 @@ export const AppSettings = z.object({
   monthlyCapUsd: z.number().min(0).default(5),
   /** Max number of recent messages sent verbatim with each turn. */
   recentMessageWindow: z.number().int().min(4).max(60).default(20),
+  /** Voice model precision; which is fastest depends on the CPU (see /api/voice/benchmark). */
+  voiceDtype: z.enum(['fp32', 'fp16', 'q8', 'q4', 'q4f16']).default('fp32'),
+  /** CPU threads for the voice model. 0 = automatic. */
+  voiceThreads: z.number().int().min(0).max(32).default(0),
+  /** Pocket TTS precision: q8 = INT8 models (~125 MB, default), fp32 = full precision (larger). */
+  pocketDtype: z.enum(['q8', 'fp32']).default('q8'),
+  /** CPU threads for Pocket TTS. It is designed for two cores. 0 = automatic. */
+  pocketThreads: z.number().int().min(0).max(32).default(2),
 });
 export type AppSettings = z.infer<typeof AppSettings>;
 

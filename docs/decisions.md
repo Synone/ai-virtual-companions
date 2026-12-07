@@ -2,6 +2,24 @@
 
 Short records of choices that shape the code. Newest first.
 
+## 2026-12-07 — Phase 2 decisions
+
+**Kokoro runs in the backend (Node), not the browser.** ONNX Runtime for Node uses native CPU code and is faster than the browser's WebAssembly build, and it keeps one model in memory for every tab. The UI asks `POST /api/voice/speak` for one sentence at a time and gets a WAV back.
+
+**Speak sentence by sentence while the reply streams.** The UI splits the streamed text into sentences and requests each as soon as it's complete, so Elena starts talking about one sentence after the text starts. The backend synthesises one sentence at a time (no CPU contention); the UI plays them strictly in order and prefetches the next.
+
+**fp32 model, not q8.** Measured on the target laptop (Core Ultra 7 165U, `POST /api/voice/benchmark`): q8 needed 1.46–1.73 s per second of speech whatever the thread count, while fp32 needed 0.63–0.67 s with 6+ threads and started the first sentence in 1.2–2 s instead of ~4 s. Quantised convolutions are slow on this CPU. fp32 is ~310 MB instead of ~90 MB, downloaded once. The laptop uses fp32 with 8 threads (Settings: `voiceDtype`, `voiceThreads`).
+
+**Whole sentences, not comma chunks.** Splitting long sentences at commas (≤110 characters) removed gaps but made the voice sound robotic, because each chunk got its own falling intonation. Chunks are now whole sentences, split at commas only beyond ~240 characters.
+
+**Second engine: Pocket TTS for more natural speech.** Kokoro is fast but flat. Kyutai's Pocket TTS (100M parameters, CC-BY-4.0 weights) is built to run on two CPU cores and has more natural intonation. It runs in the backend on ONNX Runtime, ported from pocket-tts-js's worker (MIT), with INT8 models (~125 MB) downloaded on first use into `data/models/pocket`. A character picks it with a `pocket:<name>` voice id; bare ids stay Kokoro, so existing characters are unchanged. Pocket loads only when a character uses it. Both engines share one `LocalTTSProvider` base (loading, progress, one-at-a-time synthesis, cancellation, retuning, benchmarking). Pocket ignores the speed setting.
+
+**Mouth driven by audio loudness.** The 2D portrait's mouth follows the measured loudness of the playing audio. Real visemes come with the 3D model in Phase 6.
+
+**Time zones.** The browser sends the user's IANA time zone with each message, and each character can have one (`Europe/London` for Elena), so greetings fit the user's time of day and Elena can mention her own.
+
+**Built-in character upgrades fill gaps only.** New fields for Elena (time zone) are added to an existing database on startup without overwriting anything the user edited.
+
 ## 2026-12-07 — Phase 1 decisions
 
 **Web app first, no desktop shell.** The owner asked for a web application first. The UI runs in Chrome/Edge at localhost and the backend listens on 127.0.0.1 only. Electron or a phone web app can be added later without changing the core.

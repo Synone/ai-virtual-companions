@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { KNOWN_MODELS, type AppSettings, type SystemStatus, type UsageSummary } from '@avc/contracts';
+import { KNOWN_MODELS, type AppSettings, type SystemStatus, type UsageSummary, type VoiceStatus } from '@avc/contracts';
 import { api } from '../api.ts';
 
 export function SettingsScreen({ status }: { status: SystemStatus | null }) {
@@ -7,12 +7,16 @@ export function SettingsScreen({ status }: { status: SystemStatus | null }) {
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [backups, setBackups] = useState<Array<{ name: string; sizeBytes: number; createdAt: string }>>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const [voice, setVoice] = useState<VoiceStatus | null>(null);
+  const [pocket, setPocket] = useState<VoiceStatus | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const refresh = () => {
     api.settings().then(setSettings).catch(() => undefined);
     api.usage().then(setUsage).catch(() => undefined);
     api.backups().then(setBackups).catch(() => undefined);
+    api.voiceStatus('kokoro').then(setVoice).catch(() => undefined);
+    api.voiceStatus('pocket').then(setPocket).catch(() => undefined);
   };
   useEffect(refresh, []);
 
@@ -144,6 +148,15 @@ export function SettingsScreen({ status }: { status: SystemStatus | null }) {
       </ul>
       <p className="muted small">To restore a backup, stop the app and run <code>npm run restore</code>.</p>
 
+      <h2>Voice</h2>
+      <p className="muted small">
+        <strong>Kokoro</strong> (fast, clear): {describeVoice(voice)}
+      </p>
+      <p className="muted small">
+        <strong>Pocket TTS</strong> (more natural intonation, by Kyutai): {describeVoice(pocket, 'Loads the first time a companion uses one of its voices (about 125 MB download).')}
+      </p>
+      <p className="muted small">Each companion's voice and speed are set in their profile (Companions → Edit).</p>
+
       <h2>System</h2>
       {status && (
         <p className="muted small">
@@ -154,3 +167,20 @@ export function SettingsScreen({ status }: { status: SystemStatus | null }) {
     </section>
   );
 }
+
+function describeVoice(status: VoiceStatus | null, idleText = 'Starting…'): string {
+  if (status === null) return 'Checking…';
+  switch (status.state) {
+    case 'disabled':
+      return 'Turned off (TTS_ENABLED=false in .env).';
+    case 'ready':
+      return 'Ready, running on this computer (free, private).';
+    case 'idle':
+      return idleText;
+    case 'loading':
+      return `Loading${status.progress != null && status.progress < 100 ? ` (downloading ${status.progress}%, first time only)` : '…'}`;
+    case 'error':
+      return `Could not load: ${status.error}`;
+  }
+}
+
