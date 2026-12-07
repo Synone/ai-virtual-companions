@@ -30,6 +30,13 @@ The first companion is **Elena**, a 28-year-old technology researcher from Brist
    ```
    Open <http://127.0.0.1:5173> in Chrome or Edge.
 
+### Running it in the background
+
+- **`Start AI Companions.bat`**: double-click to run the app in a window (close the window to stop).
+- **`Start AI Companions (background).vbs`**: double-click to run it with no window; output goes to `data/app.log`. It does nothing if the app is already running.
+- **`Stop AI Companions.bat`**: stops the background app.
+- **Start with Windows:** press Win+R, type `shell:startup`, and put a shortcut to the `.vbs` file in the folder that opens.
+
 To run the optimised build instead (one server, no hot reload): `npm start`, then open <http://127.0.0.1:4310>.
 
 > Never commit `.env` or paste your API key into chats, issues or pull requests. `.env` is already ignored by git.
