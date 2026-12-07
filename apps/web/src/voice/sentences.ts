@@ -3,10 +3,13 @@
  * complete, so the character can start talking before the reply is finished.
  */
 const ABBREVIATIONS = new Set(['mr', 'mrs', 'ms', 'dr', 'prof', 'st', 'vs', 'etc', 'e.g', 'i.e', 'approx']);
-/** Long sentences are split at a comma or dash so each spoken chunk stays short and the next is ready in time. */
-const MAX_CHUNK = 110;
-/** The first chunk is kept short so the character starts speaking quickly. */
-const FIRST_CHUNK = 70;
+/**
+ * Whole sentences are spoken as one piece: splitting at commas makes each piece
+ * end on a falling "finished" tone and sounds robotic. Only very long sentences
+ * are split, and only the first one a little earlier, so speech starts sooner.
+ */
+const MAX_CHUNK = 240;
+const FIRST_CHUNK = 140;
 
 export class SentenceSplitter {
   private buffer = '';
