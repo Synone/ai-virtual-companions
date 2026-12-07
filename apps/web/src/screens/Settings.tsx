@@ -8,13 +8,15 @@ export function SettingsScreen({ status }: { status: SystemStatus | null }) {
   const [backups, setBackups] = useState<Array<{ name: string; sizeBytes: number; createdAt: string }>>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
+  const [pocket, setPocket] = useState<VoiceStatus | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const refresh = () => {
     api.settings().then(setSettings).catch(() => undefined);
     api.usage().then(setUsage).catch(() => undefined);
     api.backups().then(setBackups).catch(() => undefined);
-    api.voiceStatus().then(setVoice).catch(() => undefined);
+    api.voiceStatus('kokoro').then(setVoice).catch(() => undefined);
+    api.voiceStatus('pocket').then(setPocket).catch(() => undefined);
   };
   useEffect(refresh, []);
 
@@ -148,12 +150,10 @@ export function SettingsScreen({ status }: { status: SystemStatus | null }) {
 
       <h2>Voice</h2>
       <p className="muted small">
-        {voice === null && 'Checking…'}
-        {voice?.state === 'disabled' && 'Turned off (TTS_ENABLED=false in .env).'}
-        {voice?.state === 'ready' && 'Ready. Companions speak with Kokoro, running on this computer (free, private).'}
-        {(voice?.state === 'loading' || voice?.state === 'idle') &&
-          `Loading the voice model${voice.progress != null && voice.progress < 100 ? ` (downloading ${voice.progress}%, first time only)` : '…'}`}
-        {voice?.state === 'error' && `Could not load the voice model: ${voice.error}`}
+        <strong>Kokoro</strong> (fast, clear): {describeVoice(voice)}
+      </p>
+      <p className="muted small">
+        <strong>Pocket TTS</strong> (more natural intonation, by Kyutai): {describeVoice(pocket, 'Loads the first time a companion uses one of its voices (about 125 MB download).')}
       </p>
       <p className="muted small">Each companion's voice and speed are set in their profile (Companions → Edit).</p>
 
@@ -167,3 +167,20 @@ export function SettingsScreen({ status }: { status: SystemStatus | null }) {
     </section>
   );
 }
+
+function describeVoice(status: VoiceStatus | null, idleText = 'Starting…'): string {
+  if (status === null) return 'Checking…';
+  switch (status.state) {
+    case 'disabled':
+      return 'Turned off (TTS_ENABLED=false in .env).';
+    case 'ready':
+      return 'Ready, running on this computer (free, private).';
+    case 'idle':
+      return idleText;
+    case 'loading':
+      return `Loading${status.progress != null && status.progress < 100 ? ` (downloading ${status.progress}%, first time only)` : '…'}`;
+    case 'error':
+      return `Could not load: ${status.error}`;
+  }
+}
+

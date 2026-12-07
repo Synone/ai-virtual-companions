@@ -1,13 +1,16 @@
 /**
  * Real-Time Voice module.
- *  - Phase 2: the character speaks (local Kokoro TTS via the TTSProvider interface).
+ *  - Phase 2: the character speaks (local Kokoro or Pocket TTS via the TTSProvider
+ *    interface; VoiceRouter picks the engine from the voice id).
  *  - Phase 4: the user speaks (local speech recognition via STTProvider), with
  *    voice activity detection, turn-taking and interruption.
  * The conversation engine already supports interruption through AbortSignal,
  * which is what the voice session will use when the user talks over the character.
  */
 import type { VoiceStatus } from '@avc/contracts';
-import type { KokoroProvider, TTSProvider } from '@avc/providers';
+import type { LocalTTSProvider, TTSProvider } from '@avc/providers';
+
+export { VoiceRouter } from './router.ts';
 
 export type { STTProvider, TTSProvider, SpeechChunk, TranscriptEvent } from '@avc/providers';
 
@@ -33,11 +36,11 @@ export function cleanForSpeech(text: string): string {
 /** Reports the TTS engine's state in a shape the UI can show. */
 export function voiceStatus(tts: TTSProvider | null): VoiceStatus {
   if (!tts) return { enabled: false, state: 'disabled', progress: null, error: null };
-  const kokoro = tts as Partial<KokoroProvider>;
+  const local = tts as Partial<LocalTTSProvider>;
   return {
     enabled: true,
-    state: kokoro.state ?? (tts.isReady() ? 'ready' : 'idle'),
-    progress: kokoro.progress ?? null,
-    error: kokoro.error ?? null,
+    state: local.state ?? (tts.isReady() ? 'ready' : 'idle'),
+    progress: local.progress ?? null,
+    error: local.error ?? null,
   };
 }

@@ -10,13 +10,18 @@ import {
   SpeakRequest,
   UpdateMemoryRequest,
   VoiceBenchmarkRequest,
+  VoiceEngine,
+  VOICE_OPTIONS,
+  POCKET_VOICE_PREFIX,
+  voiceEngineOf,
+  type VoiceList,
   UserProfile,
   type ChatStreamEvent,
   type SystemStatus,
   type UsageSummary,
 } from '@avc/contracts';
-import { KokoroProvider, type LLMProvider, type TTSProvider } from '@avc/providers';
-import { cleanForSpeech, voiceStatus } from './modules/voice/index.ts';
+import { LocalTTSProvider, PocketProvider, type LLMProvider, type TTSProvider } from '@avc/providers';
+import { cleanForSpeech, voiceStatus, VoiceRouter } from './modules/voice/index.ts';
 import type { Db } from './db/connection.ts';
 import { getSchemaVersion } from './db/migrations.ts';
 import type { Repositories } from './repositories/types.ts';
@@ -179,18 +184,48 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // Voice (local text-to-speech)
   // -------------------------------------------------------------------------
 
-  app.get('/api/voice/status', async () => voiceStatus(deps.tts ?? null));
+  /** One engine (kokoro or pocket); a plain provider passed in tests counts as Kokoro. */
+  const ttsEngine = (engine: VoiceEngine): TTSProvider | null => {
+    const tts = deps.tts ?? null;
+    if (tts instanceof VoiceRouter) return tts.engine(engine);
+    return engine === 'kokoro' ? tts : null;
+  };
+  const engineQuery = z.object({ engine: VoiceEngine.default('kokoro') });
+
+  app.get('/api/voice/status', async (request) => voiceStatus(ttsEngine(engineQuery.parse(request.query).engine)));
+
+  /** Starts loading an engine (Pocket TTS downloads ~125 MB the first time) without waiting. */
+  app.post('/api/voice/warmup', async (request) => {
+    const engine = ttsEngine(engineQuery.parse(request.body ?? {}).engine);
+    if (engine instanceof LocalTTSProvider) engine.warmUp();
+    return voiceStatus(engine);
+  });
+
+  /** Voices of every engine, for the character editor. */
+  app.get('/api/voice/voices', async (): Promise<VoiceList[]> => {
+    const lists: VoiceList[] = [{ engine: 'kokoro', voices: VOICE_OPTIONS }];
+    const pocket = ttsEngine('pocket');
+    if (pocket) {
+      const names = pocket instanceof PocketProvider ? (pocket.voiceNames() ?? POCKET_FALLBACK_VOICES) : POCKET_FALLBACK_VOICES;
+      lists.push({
+        engine: 'pocket',
+        voices: names.map((n) => ({ id: POCKET_VOICE_PREFIX + n, name: n.charAt(0).toUpperCase() + n.slice(1).replace(/_/g, ' ') })),
+      });
+    }
+    return lists;
+  });
 
   /**
    * Measures voice speed for several precision/thread settings on this computer.
    * Takes a while (each candidate loads its own copy of the model).
    */
   app.post('/api/voice/benchmark', async (request, reply) => {
-    if (!(deps.tts instanceof KokoroProvider)) {
-      return reply.status(409).send({ error: 'Benchmarking needs the Kokoro voice engine.' });
+    const { engine, candidates } = VoiceBenchmarkRequest.parse(request.body);
+    const tts = ttsEngine(engine);
+    if (!(tts instanceof LocalTTSProvider)) {
+      return reply.status(409).send({ error: `Benchmarking needs the local ${engine} voice engine.` });
     }
-    const { candidates } = VoiceBenchmarkRequest.parse(request.body);
-    return { current: deps.tts.tuning, results: await deps.tts.benchmark(candidates) };
+    return { engine, current: tts.tuning, results: await tts.benchmark(candidates) };
   });
 
   /** Speaks one sentence (or a short passage) and returns it as a WAV file. */
@@ -215,7 +250,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         .header('Cache-Control', 'no-store')
         .send(Buffer.concat(parts));
     } catch (error) {
-      const status = voiceStatus(tts);
+      const status = voiceStatus(ttsEngine(voiceEngineOf(body.voice)));
       return reply.status(503).send({
         error:
           status.state === 'error'
@@ -278,9 +313,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.put('/api/settings', async (request) => {
     const saved = repos.settings.setSettings(AppSettings.parse(request.body));
     // Voice tuning applies immediately: the model reloads in the background.
-    if (deps.tts instanceof KokoroProvider) {
-      void deps.tts.retune({ dtype: saved.voiceDtype, threads: saved.voiceThreads });
-    }
+    const kokoro = ttsEngine('kokoro');
+    if (kokoro instanceof LocalTTSProvider) void kokoro.retune({ dtype: saved.voiceDtype, threads: saved.voiceThreads });
+    const pocket = ttsEngine('pocket');
+    if (pocket instanceof LocalTTSProvider) void pocket.retune({ dtype: saved.pocketDtype, threads: saved.pocketThreads });
     return saved;
   });
 
@@ -319,3 +355,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   return app;
 }
+
+/** Kyutai's built-in Pocket TTS voices, shown until the model bundle has been downloaded. */
+const POCKET_FALLBACK_VOICES = ['alba', 'marius', 'javert', 'jean', 'fantine', 'cosette', 'eponine', 'azelma'];

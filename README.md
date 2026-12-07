@@ -36,11 +36,14 @@ To run the optimised build instead (one server, no hot reload): `npm start`, the
 
 ## Elena's voice
 
-Companions speak with **Kokoro**, a small open voice model that runs on your computer's CPU: free, and nothing leaves your laptop.
+Companions speak with a small open voice model that runs on your computer's CPU: free, and nothing leaves your laptop. There are two:
+
+- **Kokoro** (default): fast and clear, with British and American voices.
+- **Pocket TTS** by Kyutai: more natural intonation. It downloads (about 125 MB) the first time a companion uses one of its voices. Its voices are listed under "Pocket TTS" in the voice menu. Voices and model © Kyutai, CC-BY-4.0.
 
 - The first time the app starts, it downloads the model (about 310 MB) into `data/models`. The chat screen shows the progress; after that it starts in a few seconds.
 - Turn voice on or off with the **Voice on/off** button on the chat screen. **Stop** silences her immediately; typing a new message also cuts her off.
-- Pick a different voice or speed in **Companions → Edit → Voice and language**, with a **Preview** button.
+- Pick a different voice or speed in **Companions → Edit → Voice and language**, with a **Preview** button (Pocket TTS ignores the speed).
 - To turn voice off entirely, set `TTS_ENABLED=false` in `.env`. `TTS_PROVIDER=fake` plays test tones instead (useful for development).
 
 ## Costs

@@ -12,6 +12,8 @@ import type {
   SystemStatus,
   UsageSummary,
   UserProfile,
+  VoiceEngine,
+  VoiceList,
   VoiceStatus,
 } from '@avc/contracts';
 
@@ -79,7 +81,10 @@ export const api = {
   backups: () => request<Array<{ name: string; sizeBytes: number; createdAt: string }>>('GET', '/api/data/backups'),
   createBackup: () => request<{ name: string }>('POST', '/api/data/backups'),
   importData: (bundle: unknown) => request<{ imported: Record<string, number> }>('POST', '/api/data/import', bundle),
-  voiceStatus: () => request<VoiceStatus>('GET', '/api/voice/status'),
+  voiceStatus: (engine: VoiceEngine = 'kokoro') => request<VoiceStatus>('GET', `/api/voice/status?engine=${engine}`),
+  /** Starts loading an engine in the background (Pocket TTS downloads on first use). */
+  voiceWarmup: (engine: VoiceEngine) => request<VoiceStatus>('POST', '/api/voice/warmup', { engine }),
+  voices: () => request<VoiceList[]>('GET', '/api/voice/voices'),
   exportUrl: '/api/data/export',
 };
 

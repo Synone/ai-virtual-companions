@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { ClaudeProvider, FakeProvider, FakeTTSProvider, KokoroProvider, type LLMProvider, type TTSProvider } from '@avc/providers';
+import { ClaudeProvider, FakeProvider, FakeTTSProvider, KokoroProvider, PocketProvider, type LLMProvider, type TTSProvider } from '@avc/providers';
 import type { CoreConfig } from './config.ts';
 import { openDatabase, type Db } from './db/connection.ts';
 import { migrate } from './db/migrations.ts';
@@ -7,6 +7,7 @@ import { createSqliteRepositories } from './repositories/sqlite/index.ts';
 import type { Repositories } from './repositories/types.ts';
 import { createBackup, listBackups, recoverIfCorrupt } from './modules/data/backup.ts';
 import { seedDefaultCharacters, upgradeSeededCharacters } from './modules/characters/index.ts';
+import { VoiceRouter } from './modules/voice/router.ts';
 
 export interface Runtime {
   db: Db;
@@ -53,17 +54,22 @@ export function bootstrap(config: CoreConfig): Runtime {
 
   let tts: TTSProvider | null = null;
   if (config.ttsEnabled && config.ttsProvider === 'fake') {
-    tts = new FakeTTSProvider();
+    tts = new VoiceRouter({ kokoro: new FakeTTSProvider(), pocket: new FakeTTSProvider() });
     notes.push('Voice: test tones (TTS_PROVIDER=fake)');
   } else if (config.ttsEnabled) {
-    const { voiceDtype, voiceThreads } = repos.settings.getSettings();
+    const settings = repos.settings.getSettings();
     const kokoro = new KokoroProvider({
       cacheDir: config.modelsDir,
-      tuning: { dtype: voiceDtype, threads: voiceThreads },
+      tuning: { dtype: settings.voiceDtype, threads: settings.voiceThreads },
     });
-    kokoro.warmUp(); // load now (first run downloads ~90 MB) so the first reply can speak
-    tts = kokoro;
-    notes.push('Voice: loading Kokoro (the first start downloads the model, about 90 MB)');
+    kokoro.warmUp(); // load now (first run downloads ~310 MB) so the first reply can speak
+    // Pocket TTS loads (and on first use downloads ~125 MB) only when a character uses one of its voices.
+    const pocket = new PocketProvider({
+      cacheDir: config.modelsDir,
+      tuning: { dtype: settings.pocketDtype, threads: settings.pocketThreads },
+    });
+    tts = new VoiceRouter({ kokoro, pocket });
+    notes.push('Voice: loading Kokoro (the first start downloads the model, about 310 MB)');
   }
 
   return { db, repos, llm, tts, notes };

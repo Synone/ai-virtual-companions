@@ -54,7 +54,7 @@ export const CharacterCard = z.object({
   voice: z.object({
     description: z.string().default(''),
     accent: z.string().default(''),
-    /** Voice id for the local TTS engine (Kokoro), e.g. "bf_emma". See VOICE_OPTIONS. */
+    /** Local voice id: a Kokoro voice such as "bf_emma" (see VOICE_OPTIONS) or a Pocket TTS voice such as "pocket:alba". */
     ttsVoice: z.string().default(''),
     /** Speaking speed, 1 = normal. */
     speed: z.number().min(0.5).max(1.5).default(1),
@@ -165,13 +165,38 @@ export const VOICE_OPTIONS: VoiceOption[] = [
 ];
 export const DEFAULT_VOICE = 'bf_emma';
 
+/** Local voice engines. Kokoro is fast and clear; Pocket TTS (Kyutai) has more natural intonation. */
+export const VoiceEngine = z.enum(['kokoro', 'pocket']);
+export type VoiceEngine = z.infer<typeof VoiceEngine>;
+
+/** Pocket TTS voice ids carry this prefix ("pocket:alba"); bare ids are Kokoro voices. */
+export const POCKET_VOICE_PREFIX = 'pocket:';
+
+export function voiceEngineOf(voiceId: string): VoiceEngine {
+  return voiceId.startsWith(POCKET_VOICE_PREFIX) ? 'pocket' : 'kokoro';
+}
+
+export function isKnownVoiceId(voiceId: string): boolean {
+  return voiceEngineOf(voiceId) === 'pocket'
+    ? /^[a-z0-9_-]{1,64}$/i.test(voiceId.slice(POCKET_VOICE_PREFIX.length))
+    : VOICE_OPTIONS.some((o) => o.id === voiceId);
+}
+
 export const SpeakRequest = z.object({
   text: z.string().trim().min(1).max(1000),
-  voice: z.string().refine((v) => VOICE_OPTIONS.some((o) => o.id === v), 'Unknown voice'),
+  voice: z.string().refine(isKnownVoiceId, 'Unknown voice'),
   speed: z.number().min(0.5).max(1.5).default(1),
 });
 
+/** Voices one engine offers, for the character editor. */
+export const VoiceList = z.object({
+  engine: VoiceEngine,
+  voices: z.array(z.object({ id: z.string(), name: z.string(), accent: z.string().optional(), gender: z.string().optional(), grade: z.string().optional() })),
+});
+export type VoiceList = z.infer<typeof VoiceList>;
+
 export const VoiceBenchmarkRequest = z.object({
+  engine: VoiceEngine.default('kokoro'),
   candidates: z
     .array(
       z.object({
@@ -283,6 +308,10 @@ export const AppSettings = z.object({
   voiceDtype: z.enum(['fp32', 'fp16', 'q8', 'q4', 'q4f16']).default('fp32'),
   /** CPU threads for the voice model. 0 = automatic. */
   voiceThreads: z.number().int().min(0).max(32).default(0),
+  /** Pocket TTS precision: q8 = INT8 models (~125 MB, default), fp32 = full precision (larger). */
+  pocketDtype: z.enum(['q8', 'fp32']).default('q8'),
+  /** CPU threads for Pocket TTS. It is designed for two cores. 0 = automatic. */
+  pocketThreads: z.number().int().min(0).max(32).default(2),
 });
 export type AppSettings = z.infer<typeof AppSettings>;
 

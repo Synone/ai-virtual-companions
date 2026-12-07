@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useParams } from 'react-router-dom';
-import { DEFAULT_VOICE, type Character, type Conversation, type Message, type VoiceStatus } from '@avc/contracts';
+import { DEFAULT_VOICE, voiceEngineOf, type Character, type Conversation, type Message, type VoiceStatus } from '@avc/contracts';
 import { api, streamMessage } from '../api.ts';
 import { Portrait, type PortraitState } from '../components/Portrait.tsx';
 import { VoicePlayer } from '../voice/player.ts';
@@ -46,6 +46,7 @@ export function TalkScreen() {
 
   const voiceId = character?.card.voice.ttsVoice || DEFAULT_VOICE;
   const voiceSpeed = character?.card.voice.speed ?? 1;
+  const voiceEngine = voiceEngineOf(voiceId);
   const voiceUsable = voiceOn && voiceStatus?.enabled !== false;
 
   // Load the character and its most recent conversation.
@@ -70,14 +71,15 @@ export function TalkScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [characterId]);
 
-  // Watch the voice engine until it's ready (the first start downloads the model).
+  // Load this character's voice engine and watch it until it's ready (the first use downloads the model).
   useEffect(() => {
-    if (!voiceOn) return;
+    if (!voiceOn || !character) return;
     let timer: ReturnType<typeof setTimeout>;
     let stopped = false;
+    void api.voiceWarmup(voiceEngine).catch(() => undefined);
     const poll = async () => {
       try {
-        const status = await api.voiceStatus();
+        const status = await api.voiceStatus(voiceEngine);
         if (stopped) return;
         setVoiceStatus(status);
         if (status.state === 'loading' || status.state === 'idle') timer = setTimeout(poll, 1500);
@@ -91,7 +93,7 @@ export function TalkScreen() {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [voiceOn]);
+  }, [voiceOn, voiceEngine, character]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });

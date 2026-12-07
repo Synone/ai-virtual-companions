@@ -10,7 +10,9 @@ Short records of choices that shape the code. Newest first.
 
 **fp32 model, not q8.** Measured on the target laptop (Core Ultra 7 165U, `POST /api/voice/benchmark`): q8 needed 1.46–1.73 s per second of speech whatever the thread count, while fp32 needed 0.63–0.67 s with 6+ threads and started the first sentence in 1.2–2 s instead of ~4 s. Quantised convolutions are slow on this CPU. fp32 is ~310 MB instead of ~90 MB, downloaded once. The laptop uses fp32 with 8 threads (Settings: `voiceDtype`, `voiceThreads`).
 
-**Short spoken chunks.** Long sentences are split at commas into chunks of at most ~110 characters, so the next chunk is always synthesised before the current one finishes playing. A real reply showed a 3.3 s gap before a 10 s sentence without this.
+**Whole sentences, not comma chunks.** Splitting long sentences at commas (≤110 characters) removed gaps but made the voice sound robotic, because each chunk got its own falling intonation. Chunks are now whole sentences, split at commas only beyond ~240 characters.
+
+**Second engine: Pocket TTS for more natural speech.** Kokoro is fast but flat. Kyutai's Pocket TTS (100M parameters, CC-BY-4.0 weights) is built to run on two CPU cores and has more natural intonation. It runs in the backend on ONNX Runtime, ported from pocket-tts-js's worker (MIT), with INT8 models (~125 MB) downloaded on first use into `data/models/pocket`. A character picks it with a `pocket:<name>` voice id; bare ids stay Kokoro, so existing characters are unchanged. Pocket loads only when a character uses it. Both engines share one `LocalTTSProvider` base (loading, progress, one-at-a-time synthesis, cancellation, retuning, benchmarking). Pocket ignores the speed setting.
 
 **Mouth driven by audio loudness.** The 2D portrait's mouth follows the measured loudness of the playing audio. Real visemes come with the 3D model in Phase 6.
 

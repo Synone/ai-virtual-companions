@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CharacterCard } from '@avc/contracts';
-import { FakeProvider, KokoroProvider, type ChatRequest } from '@avc/providers';
+import { FakeProvider, KokoroProvider, PocketProvider, type ChatRequest, type TTSProvider } from '@avc/providers';
 import { buildApp } from '../src/app.ts';
-import { cleanForSpeech } from '../src/modules/voice/index.ts';
+import { cleanForSpeech, VoiceRouter } from '../src/modules/voice/index.ts';
 import { renderSessionContext } from '../src/modules/conversation/prompt.ts';
 import { ELENA_ID, seedDefaultCharacters, upgradeSeededCharacters } from '../src/modules/characters/index.ts';
 import { elenaCard } from '../src/modules/characters/seed/elena.ts';
@@ -24,7 +24,19 @@ function fakeKokoro(onGenerate?: (text: string, voice: string) => void) {
   });
 }
 
-function appWithVoice(tts: KokoroProvider | null) {
+function fakePocket(onGenerate?: (text: string, voice: string) => void) {
+  return new PocketProvider({
+    cacheDir: '/unused-pocket',
+    loader: async () => ({
+      generate: async (text, { voice }) => {
+        onGenerate?.(text, voice);
+        return { toWav: () => new Uint8Array([82, 73, 70, 70]).buffer, sampling_rate: 24000 };
+      },
+    }),
+  });
+}
+
+function appWithVoice(tts: TTSProvider | null) {
   const { db, repos } = memoryDb();
   seedDefaultCharacters(repos);
   return buildApp({
@@ -131,3 +143,49 @@ describe('upgrading the built-in Elena', () => {
     expect(upgradeSeededCharacters(repos)).toEqual([]);
   });
 });
+
+describe('two voice engines', () => {
+  it('routes pocket: voices to Pocket TTS and the rest to Kokoro', async () => {
+    const spoken: string[] = [];
+    const app = appWithVoice(
+      new VoiceRouter({
+        kokoro: fakeKokoro((t, v) => spoken.push(`kokoro/${v}:${t}`)),
+        pocket: fakePocket((t, v) => spoken.push(`pocket/${v}:${t}`)),
+      }),
+    );
+    for (const voice of ['bf_emma', 'pocket:alba']) {
+      const res = await app.inject({ method: 'POST', url: '/api/voice/speak', payload: { text: 'Hi there.', voice } });
+      expect(res.statusCode).toBe(200);
+    }
+    expect(spoken).toEqual(['kokoro/bf_emma:Hi there.', 'pocket/alba:Hi there.']);
+    const bad = await app.inject({ method: 'POST', url: '/api/voice/speak', payload: { text: 'hi', voice: 'pocket:../x' } });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('lists both engines and reports, warms up and benchmarks each one', async () => {
+    const app = appWithVoice(new VoiceRouter({ kokoro: fakeKokoro(), pocket: fakePocket() }));
+    const lists = (await app.inject({ method: 'GET', url: '/api/voice/voices' })).json();
+    expect(lists.map((l: { engine: string }) => l.engine)).toEqual(['kokoro', 'pocket']);
+    expect(lists[1].voices[0]).toEqual({ id: 'pocket:alba', name: 'Alba' });
+
+    expect((await app.inject({ method: 'GET', url: '/api/voice/status?engine=pocket' })).json().state).toBe('idle');
+    await app.inject({ method: 'POST', url: '/api/voice/warmup', payload: { engine: 'pocket' } });
+    await new Promise((r) => setTimeout(r, 10));
+    expect((await app.inject({ method: 'GET', url: '/api/voice/status?engine=pocket' })).json().state).toBe('ready');
+
+    const bench = await app.inject({
+      method: 'POST',
+      url: '/api/voice/benchmark',
+      payload: { engine: 'pocket', candidates: [{ dtype: 'q8', threads: 2 }] },
+    });
+    expect(bench.json()).toMatchObject({ engine: 'pocket', current: { dtype: 'q8', threads: 2 } });
+  });
+
+  it('says so when a character uses an engine that is not set up', async () => {
+    const app = appWithVoice(new VoiceRouter({ kokoro: fakeKokoro() }));
+    const res = await app.inject({ method: 'POST', url: '/api/voice/speak', payload: { text: 'hi', voice: 'pocket:alba' } });
+    expect(res.statusCode).toBe(503);
+    expect(res.json().error).toMatch(/pocket voice engine is not available/);
+  });
+});
+

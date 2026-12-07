@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { DEFAULT_VOICE, KNOWN_MODELS, VOICE_OPTIONS, type BackstoryChapter, type CharacterCard } from '@avc/contracts';
+import {
+  DEFAULT_VOICE,
+  KNOWN_MODELS,
+  VOICE_OPTIONS,
+  voiceEngineOf,
+  type BackstoryChapter,
+  type CharacterCard,
+  type VoiceList,
+  type VoiceStatus,
+} from '@avc/contracts';
 import { api } from '../api.ts';
 import { VoicePlayer } from '../voice/player.ts';
 
@@ -69,6 +78,45 @@ export function CharacterEditorScreen() {
   const [saving, setSaving] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const player = useMemo(() => new VoicePlayer({ onError: setVoiceError }), []);
+  const [pocketVoices, setPocketVoices] = useState<VoiceList['voices']>([]);
+  const [engineStatus, setEngineStatus] = useState<VoiceStatus | null>(null);
+  const selectedVoice = card.voice.ttsVoice || DEFAULT_VOICE;
+  const selectedEngine = voiceEngineOf(selectedVoice);
+
+  const loadPocketVoices = () =>
+    api
+      .voices()
+      .then((lists) => setPocketVoices(lists.find((l) => l.engine === 'pocket')?.voices ?? []))
+      .catch(() => undefined);
+  useEffect(() => {
+    void loadPocketVoices();
+  }, []);
+
+  // Picking a Pocket TTS voice starts loading it (the first time downloads ~125 MB) and shows progress.
+  useEffect(() => {
+    if (selectedEngine !== 'pocket') {
+      setEngineStatus(null);
+      return;
+    }
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const status = await api.voiceStatus('pocket');
+        if (stopped) return;
+        setEngineStatus(status);
+        if (status.state === 'loading' || status.state === 'idle') timer = setTimeout(poll, 1500);
+        else if (status.state === 'ready') void loadPocketVoices();
+      } catch {
+        if (!stopped) timer = setTimeout(poll, 3000);
+      }
+    };
+    void api.voiceWarmup('pocket').catch(() => undefined).then(poll);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [selectedEngine]);
 
   useEffect(() => {
     if (!characterId) return;
@@ -191,9 +239,9 @@ export function CharacterEditorScreen() {
         <Section title="Voice and language">
           <div className="grid-2">
             <Field label="Voice">
-              <select value={card.voice.ttsVoice || DEFAULT_VOICE} onChange={(e) => setVoice({ ttsVoice: e.target.value })}>
+              <select value={selectedVoice} onChange={(e) => setVoice({ ttsVoice: e.target.value })}>
                 {(['British', 'American'] as const).map((accent) => (
-                  <optgroup key={accent} label={`${accent} English`}>
+                  <optgroup key={accent} label={`Kokoro · ${accent} English`}>
                     {VOICE_OPTIONS.filter((v) => v.accent === accent).map((v) => (
                       <option key={v.id} value={v.id}>
                         {v.name} ({v.gender.toLowerCase()}, quality {v.grade})
@@ -201,6 +249,15 @@ export function CharacterEditorScreen() {
                     ))}
                   </optgroup>
                 ))}
+                {pocketVoices.length > 0 && (
+                  <optgroup label="Pocket TTS · more natural intonation">
+                    {pocketVoices.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </Field>
             <Field label={`Speaking speed: ${card.voice.speed.toFixed(2)}×`}>
@@ -219,6 +276,14 @@ export function CharacterEditorScreen() {
               </div>
             </Field>
           </div>
+          {selectedEngine === 'pocket' && engineStatus && engineStatus.state !== 'ready' && (
+            <p className="voice-note">
+              {engineStatus.state === 'error'
+                ? `Pocket TTS could not load: ${engineStatus.error}`
+                : `Getting Pocket TTS ready${engineStatus.progress != null && engineStatus.progress < 100 ? ` (first time only, downloading ${engineStatus.progress}%)` : '…'}`}
+            </p>
+          )}
+          {selectedEngine === 'pocket' && <p className="meta">Pocket TTS ignores the speed slider. Voices by Kyutai (CC-BY-4.0).</p>}
           {voiceError && <p className="voice-note">Voice problem: {voiceError}</p>}
           <Field label="Accent, in words (for the character's own sense of how they speak)">
             <input value={card.voice.accent} onChange={(e) => setVoice({ accent: e.target.value })} />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KokoroProvider, type SpeechChunk } from '../src/index.ts';
+import { KokoroProvider, floatWav, type SpeechChunk } from '../src/index.ts';
 
 async function collect(iter: AsyncIterable<SpeechChunk>) {
   const out: SpeechChunk[] = [];
@@ -112,3 +112,30 @@ describe('KokoroProvider', () => {
     expect(tts.state).toBe('ready');
   });
 });
+
+describe('LocalTTSProvider details', () => {
+  it('does not load an unused engine just because its settings changed', async () => {
+    let loads = 0;
+    const tts = new KokoroProvider({
+      cacheDir: '/x',
+      loader: async () => {
+        loads++;
+        return { generate: async () => ({ toWav: () => new ArrayBuffer(48), sampling_rate: 24000 }) };
+      },
+    });
+    await tts.retune({ dtype: 'q8', threads: 2 });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(loads).toBe(0);
+    expect(tts.state).toBe('idle');
+  });
+
+  it('writes mono 32-bit float WAV', () => {
+    const wav = new DataView(floatWav(new Float32Array([0, 0.5, -1]), 24000));
+    expect(String.fromCharCode(wav.getUint8(0), wav.getUint8(1), wav.getUint8(2), wav.getUint8(3))).toBe('RIFF');
+    expect(wav.getUint16(20, true)).toBe(3); // IEEE float
+    expect(wav.getUint32(24, true)).toBe(24000);
+    expect(wav.getUint32(40, true)).toBe(12);
+    expect(wav.getFloat32(48, true)).toBe(0.5);
+  });
+});
+

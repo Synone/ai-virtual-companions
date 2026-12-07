@@ -5,13 +5,20 @@ export { FakeProvider } from './llm/fake.ts';
 export type { FakeProviderOptions } from './llm/fake.ts';
 export * from './pricing.ts';
 export * from './tts/types.ts';
-export { KokoroProvider, DEFAULT_KOKORO_TUNING } from './tts/kokoro.ts';
-export { FakeTTSProvider } from './tts/fake.ts';
+export { LocalTTSProvider, floatWav } from './tts/local.ts';
 export type {
   BenchmarkResult,
-  KokoroDtype,
-  KokoroEngine,
-  KokoroProviderOptions,
-  KokoroState,
-  KokoroTuning,
-} from './tts/kokoro.ts';
+  LocalVoiceDtype,
+  LocalVoiceEngine,
+  LocalVoiceLoader,
+  LocalVoiceState,
+  LocalVoiceTuning,
+} from './tts/local.ts';
+export { KokoroProvider, DEFAULT_KOKORO_TUNING } from './tts/kokoro.ts';
+export type { KokoroProviderOptions } from './tts/kokoro.ts';
+export { PocketProvider, DEFAULT_POCKET_TUNING, readPocketVoiceNames } from './tts/pocket/index.ts';
+export type { PocketProviderOptions } from './tts/pocket/index.ts';
+export { FakeTTSProvider } from './tts/fake.ts';
+
+/** Kept for older imports: these were the Kokoro-specific names. */
+export type { LocalVoiceTuning as KokoroTuning, LocalVoiceDtype as KokoroDtype } from './tts/local.ts';
